@@ -1,0 +1,12 @@
+#rotateGate{
+  display:none;position:fixed;inset:0;z-index:99999;
+  align-items:center;justify-content:center;padding:24px;
+  background:#0b101b;color:#eef3fb;text-align:center;
+}
+#rotateGate .rg-card{display:flex;flex-direction:column;align-items:center;gap:10px;max-width:300px}
+#rotateGate .rg-icon{width:54px;height:54px;border-radius:16px;border:1px solid #2a3852;background:#131d2e;display:flex;align-items:center;justify-content:center;color:#f2c14e;font-size:26px;line-height:1}
+#rotateGate b{font-family:var(--display);font-size:17px;font-weight:600}
+#rotateGate span{font-size:11.5px;line-height:1.55;color:#93a2bd}
+@media (orientation:portrait) and (max-width:900px){
+  #rotateGate{display:flex}
+}

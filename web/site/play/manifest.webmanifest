@@ -1,0 +1,9 @@
+{
+  "name": "Календарь-пазл",
+  "short_name": "Пазл",
+  "start_url": "/play/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#0b101b",
+  "theme_color": "#0b101b"
+}
