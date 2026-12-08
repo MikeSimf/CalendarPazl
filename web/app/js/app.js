@@ -641,6 +641,12 @@
     else if (e.code === 'KeyG') kind = 'flipV';
     else if (e.code === 'KeyR') kind = 'cw';
     else if (e.code === 'KeyT') kind = 'ccw';
+    else if (e.code === 'KeyH') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) openHintPicker();
+      return;
+    }
     if (!kind) return;
     e.preventDefault();
     e.stopPropagation();
@@ -2048,13 +2054,7 @@
     });
 
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { closeModal(); return; }
-      if (!els.modal.hidden) return;
-      var k = e.key.toLowerCase();
-      if (k === 'r') applyTransform(e.shiftKey ? 'ccw' : 'cw');
-      else if (k === 'f' || k === 'а') applyTransform('flipH');
-      else if (k === 'g' || k === 'п') applyTransform('flipV');
-      else if (k === 'h' || k === 'р') openHintPicker();
+      if (e.key === 'Escape') closeModal();
     });
 
     var resizeTimer = null;
