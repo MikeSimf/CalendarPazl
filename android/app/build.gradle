@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'ru.imikea.pazl'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'ru.imikea.pazl'
+        minSdk 23
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    signingConfigs {
+        release {
+            storeFile file('../keystore/pazl.p12')
+            storeType 'PKCS12'
+            storePassword 'pazl2026sign'
+            keyAlias 'pazl'
+            keyPassword 'pazl2026sign'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packagingOptions {
+        resources.excludes += ['META-INF/*']
+    }
+}
+
+def webSource = new File(rootDir, '../web/app')
+def webDestination = file('src/main/assets/www')
+
+tasks.register('copyWebAssets', Copy) {
+    from(webSource)
+    into(webDestination)
+}
+
+preBuild.dependsOn 'copyWebAssets'

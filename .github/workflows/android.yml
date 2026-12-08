@@ -1,0 +1,60 @@
+name: Android APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'android/**'
+      - 'web/app/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Prepare asset
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk calendar-pazl.apk
+          sha256sum calendar-pazl.apk > calendar-pazl.apk.sha256
+          ls -lh calendar-pazl.apk
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: calendar-pazl-apk
+          path: |
+            calendar-pazl.apk
+            calendar-pazl.apk.sha256
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Календарь-пазл ${{ github.run_number }}
+          body: |
+            Автоматическая сборка APK из коммита ${{ github.sha }}.
+            Скачать: `calendar-pazl.apk` (Android 6.0+, альбомная ориентация).
+          files: |
+            calendar-pazl.apk
+            calendar-pazl.apk.sha256
+          make_latest: true
