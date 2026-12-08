@@ -511,3 +511,6 @@ select:focus,input:focus{border-color:#4b6390}
 .cal-select{height:28px;border-radius:8px;border:1px solid #233048;background:#0f1624;color:#e8eef8;font-family:var(--display);font-size:11px;font-weight:600;padding:0 6px;max-width:112px;min-width:78px;outline:none}
 .cal-select.cal-year{max-width:74px;min-width:64px}
 .cal-select:focus{border-color:#4b6388}
+
+/* date sheet is calendar-only: keep day cells compact */
+.modal-card.date-modal{width:430px;max-width:calc(100vw - 28px)}
