@@ -1,9 +1,9 @@
 {
-  "version": "1.0.6",
-  "versionCode": 7,
-  "size": 327163,
-  "sha256": "a24cfd20da44e8cd7e2cced7f3bb00b8d0a3be7e9e6456fda06317c3eac77a2c",
-  "url": "https://pazl.imikea.ru/pazl.apk?v=1.0.6",
+  "version": "1.0.7",
+  "versionCode": 8,
+  "size": 328517,
+  "sha256": "a5f5b2de45ebd2810c18abec68c00f19223a18ceee321ab18cbe535df9f5660b",
+  "url": "https://pazl.imikea.ru/pazl.apk?v=1.0.7",
   "updated": "2026-12-08",
-  "notes": "Дата выбирается только из календаря; быстрый выбор месяца и года. Рейтинг сохранён."
+  "notes": "Рейтинг игроков открывается внутри приложения: таблица текущего месяца, своё место и обновление. Рейтинг сохранён."
 }

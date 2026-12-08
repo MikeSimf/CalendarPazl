@@ -1146,6 +1146,7 @@
   }
 
   function openProfile() {
+    var me = API.me;
     var player = API.player || { code: 'player', name: 'player', display_name: null };
     var name = player.display_name || '';
     var initial = (player.display_name || player.code || 'P').slice(0, 1).toUpperCase();
@@ -1170,7 +1171,7 @@
       '<button class="btn primary" id="profileSave" style="height:36px">Сохранить</button></div>' +
       '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg>' +
       '<span>Если имя не задано, показывается сгенерированное ' + player.code + '. Рейтинг считается за календарный месяц: 1000 за собранный день минус 100 за каждую подсказку.</span></div>' +
-      '<div class="modal-actions"><a class="btn ghost" href="https://pazl.imikea.ru/rating" target="_blank" rel="noopener">Рейтинг на сайте</a>' +
+      '<div class="modal-actions"><button class="btn ghost" id="profileRating">Рейтинг игроков</button>' +
       '<button class="btn ghost" id="profileRetry">Обновить</button></div>';
     openModal(html, 'profile-modal');
 
@@ -1187,6 +1188,8 @@
         toast(err.message || 'Не удалось сохранить имя', true);
       });
     };
+    var profileRating = document.getElementById('profileRating');
+    if (profileRating) profileRating.onclick = function () { closeModal(); openRating(); };
     var retry = document.getElementById('profileRetry');
     if (retry) retry.onclick = function () {
       retry.disabled = true;
@@ -1200,6 +1203,91 @@
         toast('Сервер недоступен', true);
       });
     };
+  }
+
+  function ratingNumber(n) {
+    return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  }
+
+  function ratingRows(data, stale) {
+    var players = data.players || [];
+    var me = data.me || null;
+    var myCode = (API.player && API.player.code) || '';
+    var rows = '';
+    var i;
+    for (i = 0; i < players.length; i++) {
+      var p = players[i];
+      rows += '<tr class="' + (p.code === myCode ? 'me' : '') + '">' +
+        '<td class="rank">' + p.rank + '</td>' +
+        '<td class="name">' + escapeAttr(p.name || p.code) + '</td>' +
+        '<td class="days">' + p.days + '</td>' +
+        '<td class="score">' + ratingNumber(p.rating) + '</td>' +
+        '</tr>';
+    }
+    if (me && !players.some(function (p) { return p.code === myCode; })) {
+      rows += '<tr class="me"><td class="rank">' + me.rank + '</td>' +
+        '<td class="name">' + escapeAttr(me.name || me.code) + '</td>' +
+        '<td class="days">' + me.days + '</td>' +
+        '<td class="score">' + ratingNumber(me.rating) + '</td></tr>';
+    }
+    if (!rows) {
+      rows = '<tr><td colspan="4" class="rating-empty">Пока никто не собрал ни одного дня в этом месяце. Станьте первым.</td></tr>';
+    }
+    var total = data.total_players;
+    if (typeof total !== 'number') total = players.length;
+    var status = stale
+      ? 'Нет связи — показан сохранённый рейтинг'
+      : 'Игроков в таблице: ' + total + ' · обновлено только что';
+    var monthLabel = MONTHS_NOM[Number(currentMonth().slice(5, 7)) - 1] + ' ' + currentMonth().slice(0, 4);
+    return '<div class="rating-month">' + monthLabel + '</div>' +
+      '<div class="rating-table-wrap"><table class="rating-table">' +
+      '<thead><tr><th>#</th><th>Игрок</th><th>Дней</th><th>Рейтинг</th></tr></thead>' +
+      '<tbody>' + rows + '</tbody></table></div>' +
+      '<div class="rating-status" id="ratingStatus">' + status + '</div>';
+  }
+
+  function renderRating(data, stale) {
+    var box = document.getElementById('ratingList');
+    if (!box) return;
+    box.innerHTML = ratingRows(data, stale);
+    var refresh = document.getElementById('ratingRefresh');
+    if (refresh) refresh.disabled = false;
+  }
+
+  function loadRating() {
+    var box = document.getElementById('ratingList');
+    if (!box) return;
+    box.innerHTML = '<div class="rating-loading">Загружаю рейтинг…</div>';
+    var refresh = document.getElementById('ratingRefresh');
+    if (refresh) refresh.disabled = true;
+    API.leaderboard().then(function (data) {
+      if (!document.getElementById('ratingList')) return;
+      renderRating(data, false);
+      try { localStorage.setItem('pazl.leaderboard.v1', JSON.stringify(data)); } catch (e) {}
+    }).catch(function () {
+      if (!document.getElementById('ratingList')) return;
+      var cached = null;
+      try { cached = JSON.parse(localStorage.getItem('pazl.leaderboard.v1') || 'null'); } catch (e) {}
+      if (cached && cached.month === currentMonth()) renderRating(cached, true);
+      else {
+        box.innerHTML = '<div class="rating-loading">Рейтинг временно недоступен. Проверьте связь и попробуйте ещё раз.</div>';
+        if (refresh) refresh.disabled = false;
+      }
+    });
+  }
+
+  function openRating() {
+    var html = '' +
+      '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
+      '<h2>Рейтинг игроков</h2>' +
+      '<p class="sub">Текущий месяц по Москве. За собранный день — 1000 баллов минус 100 за каждую подсказку.</p>' +
+      '<div id="ratingList" class="rating-list"><div class="rating-loading">Загружаю рейтинг…</div></div>' +
+      '<div class="modal-actions"><button class="btn ghost" id="ratingRefresh">Обновить</button>' +
+      '<button class="btn primary" data-close>Закрыть</button></div>';
+    openModal(html, 'rating-modal');
+    var refresh = document.getElementById('ratingRefresh');
+    if (refresh) refresh.onclick = loadRating;
+    loadRating();
   }
 
   function openRules() {
@@ -1231,7 +1319,7 @@
       '<h2>Меню</h2>' +
       '<div class="menu-list">' +
       '<button class="menu-item" data-menu="rules"><svg viewBox="0 0 24 24"><path d="M4 5h16v15H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>Правила игры</button>' +
-      '<a class="menu-item" href="https://pazl.imikea.ru/rating"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Рейтинг игроков<i class="chev"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></i></a>' +
+      '<button class="menu-item" data-menu="rating"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Рейтинг игроков<i class="chev"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></i></button>' +
       download +
       (updateMenuLabel() ? '<button class="menu-item" data-menu="update"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>' + escapeAttr(updateMenuLabel()) + '<i class="chev"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></i></button>' : '') +
       '<button class="menu-item" data-menu="reset"><svg viewBox="0 0 24 24"><path d="M4 4v6h6"/><path d="M4.5 10a8 8 0 1 1 2 6"/></svg>Сбросить поле</button>' +
@@ -1245,6 +1333,7 @@
         if (act === 'rules') openRules();
         else if (act === 'reset') { closeModal(); resetPuzzle(); }
         else if (act === 'about') openAbout();
+        else if (act === 'rating') openRating();
         else if (act === 'update') handleUpdateMenu();
       };
     });
@@ -1255,7 +1344,7 @@
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Календарь-пазл</h2>' +
       '<p class="sub">Головоломка на каждый день. Восемь фигур, поле с числами, месяцами и днями недели.</p>' +
-      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.6') + '. Сервер: pazl.imikea.ru.</span></div>' +
+      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.7') + '. Сервер: pazl.imikea.ru.</span></div>' +
       '<div class="modal-actions"><button class="btn primary" data-close>Закрыть</button></div>';
     openModal(html, 'about-modal');
   }
@@ -1805,7 +1894,7 @@
 
     $('targetBtn').addEventListener('click', openDateSheet);
     $('profileBtn').addEventListener('click', openProfile);
-    $('ratingChip').addEventListener('click', openProfile);
+    $('ratingChip').addEventListener('click', openRating);
     $('menuBtn').addEventListener('click', openMenu);
     $('resetBtn').addEventListener('click', function () {
       var locked = state.pieces.filter(function (p) { return p.locked; }).length;
