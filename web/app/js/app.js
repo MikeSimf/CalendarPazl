@@ -12,9 +12,17 @@
 
   function $(id) { return document.getElementById(id); }
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function mskNow() {
+    var n = new Date(Date.now() + 3 * 3600 * 1000);
+    return new Date(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate(),
+      n.getUTCHours(), n.getUTCMinutes(), n.getUTCSeconds());
+  }
   function isoDate(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
-  function todayISO() { return isoDate(new Date()); }
-  function currentMonth() { var n = new Date(); return n.getFullYear() + '-' + pad2(n.getMonth() + 1); }
+  function todayISO() { return isoDate(mskNow()); }
+  function currentMonth() {
+    var n = mskNow();
+    return n.getFullYear() + '-' + pad2(n.getMonth() + 1);
+  }
   function clamp(v, min, max) { return v < min ? min : (v > max ? max : v); }
   function findPiece(id) {
     for (var i = 0; i < state.pieces.length; i++) if (state.pieces[i].id === id) return state.pieces[i];
@@ -51,6 +59,10 @@
     layout: { cell: 56, gap: 4, pad: 6, pitch: 60, w: 0, h: 0 },
     startedAt: Date.now(),
     zCounter: 0,
+    localSolved: {},
+    localHints: {},
+    sheetYear: 0,
+    sheetMonth: 0,
     settings: { confirmHint: true }
   };
 
@@ -61,6 +73,8 @@
   var solutionCache = {};
   var modalResolve = null;
   var updateInfo = null;
+  var updateDownload = { status: 'idle', progress: 0, uri: '', versionCode: 0, version: '', error: '' };
+  var updateBarDismissed = false;
   var lastTap = { id: null, time: 0 };
   var toastTimer = null;
 
@@ -136,7 +150,12 @@
   }
 
   function solvedRecord(iso) {
-    return iso ? state.monthDays[iso] : null;
+    if (!iso) return null;
+    var server = state.monthDays[iso];
+    if (server && server.solved) return server;
+    var local = state.localSolved[iso];
+    if (local && local.solved) return local;
+    return null;
   }
 
   /* ---------------- фигуры ---------------- */
@@ -382,7 +401,10 @@
       els.progressBar.style.width = '100%';
       els.statusText.textContent = 'Собрано' +
         (score !== null ? ' · ' + score + ' баллов' : '') +
-        (state.hints ? ' · подсказок ' + state.hints : '');
+        (state.hints ? ' · подсказок ' + state.hints : '') +
+        (!isRatingTarget() ? ' · без рейтинга' : '') +
+        (done && done.pending ? ' · ждёт отправки' : '') +
+        (done && done.rejected ? ' · не отправлено' : '');
       els.conflictText.hidden = true;
       els.hintBadge.hidden = true;
       document.querySelector('.statusline').classList.add('win');
@@ -412,8 +434,7 @@
     var rec = solvedRecord(t.dateISO);
     els.targetSolved.hidden = !(rec && rec.solved);
 
-    var me = API.me;
-    els.ratingValue.textContent = me ? me.rating : '—';
+    els.ratingValue.textContent = Math.max(serverRating(), localRating());
     var name = (API.player && (API.player.display_name || API.player.code)) || '';
     els.avatarLetter.textContent = (name || 'P').slice(0, 1).toUpperCase();
     els.onlineDot.classList.toggle('on', API.online);
@@ -552,13 +573,29 @@
     updateDrag(d.x, d.y);
   }
 
+  function flipWorld(p, horizontal) {
+    var cells = pieceCells(p);
+    var bb = bbox(cells);
+    var mirrored = [];
+    for (var i = 0; i < cells.length; i++) {
+      mirrored.push(horizontal
+        ? [cells[i][0], bb.maxC - cells[i][1]]
+        : [bb.maxR - cells[i][0], cells[i][1]]);
+    }
+    var o = S.findOrientation(p.def, mirrored);
+    if (o) {
+      p.rot = o.rot;
+      p.flipped = o.flipped;
+    }
+  }
+
   function applyTransform(kind) {
     if (state.solved) return;
     var p = state.drag ? state.drag.piece : findPiece(state.selected);
     if (!p) { toast('Сначала выберите деталь'); return; }
     if (p.locked) { toast('Деталь закреплена подсказкой'); return; }
-    if (kind === 'flipH') p.flipped = !p.flipped;
-    else if (kind === 'flipV') { p.flipped = !p.flipped; p.rot = (p.rot + 2) % 4; }
+    if (kind === 'flipH') flipWorld(p, true);
+    else if (kind === 'flipV') flipWorld(p, false);
     else p.rot = (p.rot + (kind === 'cw' ? 1 : 3)) % 4;
     haptic('light');
     if (state.drag) {
@@ -633,7 +670,11 @@
   }
 
   function onPointerUp(e) {
-    if (state.drag) { endDrag(); return; }
+    if (state.drag) {
+      if (e.pointerId !== undefined && e.pointerId !== state.drag.pointerId) return;
+      endDrag();
+      return;
+    }
     if (press && e.pointerId === press.pointerId) {
       var tapped = findPiece(press.id);
       if (press.source === 'tray') lastTap = { id: press.id, time: Date.now() };
@@ -806,6 +847,7 @@
       p.locked = true;
       p.z = ++state.zCounter;
       state.hints++;
+      setHintCount(state.target, state.hints);
       state.selected = p.id;
       haptic('heavy');
 
@@ -813,6 +855,7 @@
         API.hint(state.target.dateISO).then(function (res) {
           if (res && res.hints && res.hints > state.hints) {
             state.hints = res.hints;
+            setHintCount(state.target, state.hints);
             renderAll();
           }
         }).catch(function () {});
@@ -864,6 +907,11 @@
     state.solved = true;
     state.viewOnly = true;
     state.drag = null;
+    var winRating = isRatingTarget();
+    var winScore = winRating ? Math.max(0, 1000 - 100 * state.hints) : null;
+    var seconds = Math.round((Date.now() - state.startedAt) / 1000);
+    recordSolved(state.target, state.hints, winScore, winRating, seconds);
+    queuePendingSolves();
     saveSolutionFor(state.target.dateISO);
     haptic('win');
     confetti();
@@ -875,7 +923,7 @@
   function openWin() {
     var t = state.target;
     var score = isRatingTarget() ? Math.max(0, 1000 - 100 * state.hints) : null;
-    var total = API.me ? API.me.rating : 0;
+    var total = Math.max(serverRating(), localRating());
     var html = '' +
       '<div class="win-card">' +
       '<div class="win-badge"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></div>' +
@@ -905,23 +953,42 @@
 
   function submitResult() {
     var t = state.target;
+    var key = solvedKey(t);
+    var local = state.localSolved[key];
+
     if (!isRatingTarget()) {
-      setWinStatus('Свободная комбинация — рейтинг за неё не начисляется', 'ok');
+      if (local) { local.pending = false; saveLocalSolved(); }
+      setWinStatus(t.dateISO
+        ? 'Этот месяц не участвует в рейтинге — результат сохранён на устройстве'
+        : 'Свободная комбинация — результат сохранён на устройстве', 'ok');
+      renderAll();
       return;
     }
-    var existing = solvedRecord(t.dateISO);
-    if (existing && existing.solved) {
+
+    var server = t.dateISO ? state.monthDays[t.dateISO] : null;
+    if (server && server.solved && !(local && local.pending)) {
       setWinStatus('Этот день уже был собран — рейтинг не изменился', 'ok');
       return;
     }
+
     var seconds = Math.round((Date.now() - state.startedAt) / 1000);
     API.solve(t.dateISO, state.hints, seconds).then(function (res) {
       if (res.queued) {
-        setWinStatus('Нет связи. Результат отправится, когда появится интернет.', '');
+        setWinStatus('Сохранено на устройстве. Отправим, когда появится интернет.', '');
+        renderAll();
         return;
       }
+      if (local) {
+        local.pending = false;
+        local.rejected = false;
+        local.synced = true;
+        if (typeof res.score === 'number') local.score = res.score;
+        saveLocalSolved();
+      }
       state.monthDays[t.dateISO] = {
-        date: t.dateISO, hints: state.hints, score: res.score, solved: true
+        date: t.dateISO, hints: state.hints,
+        score: typeof res.score === 'number' ? res.score : (local ? local.score : 0),
+        solved: true
       };
       if (API.me) {
         API.me.rating = res.rating;
@@ -936,11 +1003,17 @@
       renderAll();
     }).catch(function (err) {
       if (err.status === 409) {
-        state.monthDays[t.dateISO] = { date: t.dateISO, hints: state.hints, score: 0, solved: true };
+        if (local) { local.pending = false; local.synced = true; saveLocalSolved(); }
+        state.monthDays[t.dateISO] = { date: t.dateISO, hints: state.hints, score: null, solved: true };
         setWinStatus('Этот день уже был собран ранее — рейтинг не изменился', 'ok');
         renderAll();
+      } else if (err.status === 400) {
+        if (local) { local.pending = false; local.rejected = true; saveLocalSolved(); }
+        setWinStatus('Месяц уже закрыт — результат остался только на устройстве', '');
+        renderAll();
       } else {
-        setWinStatus('Не удалось сохранить: ' + err.message, 'err');
+        setWinStatus('Сохранено на устройстве. Отправим, когда появится интернет.', '');
+        renderAll();
       }
     });
   }
@@ -979,25 +1052,49 @@
   }
 
   function openDateSheet() {
-    var now = new Date();
-    var y = now.getFullYear(), m = now.getMonth();
-    var first = new Date(y, m, 1);
+    var now = mskNow();
+    var sy = now.getFullYear();
+    var sm = now.getMonth();
+    if (state.target && state.target.dateISO) {
+      var parts = state.target.dateISO.split('-');
+      sy = +parts[0];
+      sm = +parts[1] - 1;
+    } else if (state.target) {
+      sm = state.target.month;
+    }
+    state.sheetYear = sy;
+    state.sheetMonth = sm;
+    renderDateSheet();
+  }
+
+  function renderDateSheet() {
+    var sy = state.sheetYear;
+    var sm = state.sheetMonth;
+    var monthKey = sy + '-' + pad2(sm + 1);
+    var ratingMonth = monthKey === currentMonth();
+    var first = new Date(sy, sm, 1);
     var offset = (first.getDay() + 6) % 7;
-    var dim = new Date(y, m + 1, 0).getDate();
+    var dim = new Date(sy, sm + 1, 0).getDate();
     var today = todayISO();
     var cal = '';
     var i;
+
     for (i = 0; i < offset; i++) cal += '<span class="cal-day muted"></span>';
     for (var d = 1; d <= dim; d++) {
-      var iso = y + '-' + pad2(m + 1) + '-' + pad2(d);
+      var iso = sy + '-' + pad2(sm + 1) + '-' + pad2(d);
       var rec = solvedRecord(iso);
       var cls = 'cal-day';
       if (iso === today) cls += ' today';
       if (iso === state.target.dateISO) cls += ' selected';
       if (rec && rec.solved) cls += ' solved';
+      if (rec && rec.pending) cls += ' pending';
       if (iso > today) cls += ' future';
+      var mark = '';
+      if (rec && rec.solved) {
+        mark = typeof rec.score === 'number' ? String(rec.score) : '✓';
+      }
       cal += '<button class="' + cls + '" data-date="' + iso + '"><span>' + d + '</span>' +
-        (rec && rec.solved ? '<i class="sc">' + rec.score + '</i>' : '') + '</button>';
+        (mark ? '<i class="sc">' + mark + '</i>' : '') + '</button>';
     }
 
     var dayOpts = '', monOpts = '', wdOpts = '';
@@ -1014,10 +1111,17 @@
     var html = '' +
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Целевая дата</h2>' +
-      '<p class="sub">Выберите день декабря или соберите любую комбинацию числа, месяца и дня недели.</p>' +
+      '<p class="sub">Выберите день месяца или соберите любую комбинацию числа, месяца и дня недели.</p>' +
       '<div class="sheet-grid"><div>' +
-      '<div class="cal-head"><span class="cal-month">' + MONTHS_NOM[m] + ' ' + y + '</span>' +
-      '<button class="btn ghost" id="todayBtn" style="height:28px;padding:0 10px;font-size:10px">Сегодня</button></div>' +
+      '<div class="cal-head">' +
+      '<button class="cal-arrow" data-sheet-nav="-1" aria-label="Предыдущий месяц">‹</button>' +
+      '<span class="cal-month">' + MONTHS_NOM[sm] + ' ' + sy + '</span>' +
+      '<button class="cal-arrow" data-sheet-nav="1" aria-label="Следующий месяц">›</button>' +
+      '<button class="btn ghost" id="todayBtn" style="height:28px;padding:0 10px;font-size:10px">Сегодня</button>' +
+      '</div>' +
+      '<div class="rating-month-note ' + (ratingMonth ? 'on' : 'off') + '">' +
+      (ratingMonth ? 'Рейтинговый месяц — результаты идут в общий зачёт' : 'Этот месяц не участвует в рейтинге — можно тренироваться') +
+      '</div>' +
       '<div class="cal-week"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>' +
       '<div class="cal-grid">' + cal + '</div>' +
       '<div class="cal-legend"><span><i></i>собрано</span><span>число под датой — результат дня</span></div>' +
@@ -1030,13 +1134,13 @@
       '<div class="field"><label>День</label><select id="freeWeekday">' + wdOpts + '</select></div>' +
       '</div>' +
       '<button class="btn primary wide" id="freeApply">Собрать эту комбинацию</button>' +
-      '<p class="free-note">Рейтинг: 1000 за день минус 100 за каждую подсказку. Один день — один раз.</p>' +
+      '<p class="free-note">Свободная комбинация сохраняется на устройстве и не участвует в рейтинге.</p>' +
       '</div></div>';
     openModal(html, 'date-modal');
 
     var todayBtn = document.getElementById('todayBtn');
     if (todayBtn) todayBtn.onclick = function () {
-      setTarget(targetFromDate(new Date()));
+      setTarget(targetFromDate(mskNow()));
       closeModal();
     };
     var apply = document.getElementById('freeApply');
@@ -1051,12 +1155,11 @@
   }
 
   function openProfile() {
-    var me = API.me;
     var player = API.player || { code: 'player', name: 'player', display_name: null };
     var name = player.display_name || '';
     var initial = (player.display_name || player.code || 'P').slice(0, 1).toUpperCase();
-    var rating = me ? me.rating : 0;
-    var solved = me ? me.solved_days : 0;
+    var rating = Math.max(serverRating(), localRating());
+    var solved = Math.max(serverDays(), localSolvedCount());
     var rank = me && me.rank ? '#' + me.rank : '—';
     var status = API.online ? 'Связь с сервером есть' : 'Нет связи с сервером — результат сохранится позже';
 
@@ -1139,7 +1242,7 @@
       '<button class="menu-item" data-menu="rules"><svg viewBox="0 0 24 24"><path d="M4 5h16v15H4z"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>Правила игры</button>' +
       '<a class="menu-item" href="https://pazl.imikea.ru/rating"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Рейтинг игроков<i class="chev"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></i></a>' +
       download +
-      (updateInfo ? '<button class="menu-item" data-menu="update"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>Обновить до ' + escapeAttr(updateInfo.version) + '<i class="chev"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></i></button>' : '') +
+      (updateMenuLabel() ? '<button class="menu-item" data-menu="update"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>' + escapeAttr(updateMenuLabel()) + '<i class="chev"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></i></button>' : '') +
       '<button class="menu-item" data-menu="reset"><svg viewBox="0 0 24 24"><path d="M4 4v6h6"/><path d="M4.5 10a8 8 0 1 1 2 6"/></svg>Сбросить поле</button>' +
       '<button class="menu-item" data-menu="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg>О приложении</button>' +
       '</div>' +
@@ -1151,7 +1254,7 @@
         if (act === 'rules') openRules();
         else if (act === 'reset') { closeModal(); resetPuzzle(); }
         else if (act === 'about') openAbout();
-        else if (act === 'update') installUpdate();
+        else if (act === 'update') handleUpdateMenu();
       };
     });
   }
@@ -1161,44 +1264,342 @@
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Календарь-пазл</h2>' +
       '<p class="sub">Головоломка на каждый день. Восемь фигур, поле с числами, месяцами и днями недели.</p>' +
-      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.0') + '. Сервер: pazl.imikea.ru. Исходный код: github.com/MikeSimf/CalendarPazl.</span></div>' +
+      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.4') + '. Сервер: pazl.imikea.ru.</span></div>' +
       '<div class="modal-actions"><button class="btn primary" data-close>Закрыть</button></div>';
     openModal(html, 'about-modal');
   }
 
+  function localVersionCode() {
+    try { return Number(window.PazlNative && window.PazlNative.versionCode()) || 0; } catch (e) { return 0; }
+  }
+
+  function nativeUpdateState() {
+    if (!window.PazlNative || !window.PazlNative.updateState) return null;
+    try {
+      var raw = window.PazlNative.updateState();
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+
+  function clearNativeUpdate() {
+    try { if (window.PazlNative && window.PazlNative.clearUpdate) window.PazlNative.clearUpdate(); } catch (e) {}
+    updateDownload = { status: 'idle', progress: 0, uri: '', versionCode: 0, version: '', error: '' };
+  }
+
+  function updateMenuLabel() {
+    if (updateDownload.status === 'ready') return 'Установить обновление';
+    if (updateDownload.status === 'downloading') return 'Загрузка обновления · ' + (updateDownload.progress || 0) + '%';
+    if (updateDownload.status === 'failed') return 'Повторить загрузку';
+    if (updateInfo && updateInfo.version) return 'Обновить до ' + updateInfo.version;
+    return '';
+  }
+
+  function renderUpdateBar() {
+    if (!els.updateBar) return;
+    var text = $('updateText');
+    var pctEl = $('updatePercent');
+    var wrap = $('updateProgressWrap');
+    var bar = $('updateProgress');
+    var btn = $('updateInstall');
+    var dot = $('updateDot');
+    if (!text || !btn) return;
+
+    var version = updateDownload.version || (updateInfo && updateInfo.version) || '';
+    var pct = Math.max(0, Math.min(100, updateDownload.progress || 0));
+    var st = updateDownload.status;
+
+    if (st === 'ready') {
+      text.innerHTML = 'Обновление ' + (version ? '<b>' + escapeAttr(version) + '</b> ' : '') + 'загружено';
+      if (btn) { btn.textContent = 'Установить'; btn.disabled = false; }
+    } else if (st === 'downloading') {
+      text.textContent = 'Загрузка обновления';
+      if (btn) { btn.textContent = 'Загрузка…'; btn.disabled = true; }
+    } else if (st === 'failed') {
+      text.textContent = 'Не удалось скачать обновление';
+      if (btn) { btn.textContent = 'Повторить'; btn.disabled = false; }
+    } else {
+      text.innerHTML = 'Новая версия ' + (version ? '<b>' + escapeAttr(version) + '</b>' : '');
+      if (btn) { btn.textContent = 'Обновить'; btn.disabled = false; }
+    }
+
+    if (pctEl) pctEl.textContent = (st === 'downloading' || st === 'ready') ? pct + '%' : '';
+    if (wrap) wrap.classList.toggle('on', st === 'downloading' || st === 'ready');
+    if (bar) bar.style.width = pct + '%';
+    if (dot) {
+      dot.classList.toggle('ready', st === 'ready');
+      dot.classList.toggle('error', st === 'failed');
+    }
+    if (st === 'ready') updateBarDismissed = false;
+    els.updateBar.hidden = updateBarDismissed && st !== 'ready';
+    var mb = $('menuBtn');
+    if (mb) mb.classList.toggle('has-update', st !== 'idle');
+  }
+
+  function applyNativeUpdate(st, fallback) {
+    if (!st) return false;
+    if (st.status === 'ready' && st.versionCode) {
+      updateDownload = {
+        status: 'ready', progress: 100, uri: st.uri || '',
+        versionCode: Number(st.versionCode) || 0, version: st.version || (fallback && fallback.version) || '', error: ''
+      };
+      updateInfo = fallback || { version: updateDownload.version, versionCode: updateDownload.versionCode, url: '' };
+      renderUpdateBar();
+      return true;
+    }
+    if (st.status === 'downloading' && st.versionCode) {
+      updateDownload = {
+        status: 'downloading', progress: Number(st.progress) || 0, uri: '',
+        versionCode: Number(st.versionCode) || 0, version: st.version || (fallback && fallback.version) || '', error: ''
+      };
+      if (fallback) updateInfo = fallback;
+      renderUpdateBar();
+      return true;
+    }
+    if (st.status === 'failed') {
+      updateDownload = {
+        status: 'failed', progress: 0, uri: '',
+        versionCode: Number(st.versionCode) || 0, version: st.version || (fallback && fallback.version) || '', error: ''
+      };
+      if (fallback) updateInfo = fallback;
+      renderUpdateBar();
+      return true;
+    }
+    return false;
+  }
+
+  function checkDownloadedUpdate() {
+    if (!API.isNative) return false;
+    var st = nativeUpdateState();
+    if (!st) return false;
+    var local = localVersionCode();
+    if (st.status === 'ready' && st.versionCode && Number(st.versionCode) > local) {
+      updateBarDismissed = false;
+      return applyNativeUpdate(st, null);
+    }
+    if (st.status === 'downloading' && st.versionCode && Number(st.versionCode) > local) {
+      return applyNativeUpdate(st, null);
+    }
+    if (st.status === 'ready' && st.versionCode && Number(st.versionCode) <= local) clearNativeUpdate();
+    return false;
+  }
+
   function checkUpdate() {
-    if (!API.isNative || !window.PazlNative || !window.PazlNative.versionCode) return;
+    if (!API.isNative || !window.PazlNative) return;
+    var st = nativeUpdateState();
+    var local = localVersionCode();
+    if (st && st.status === 'ready' && st.versionCode && Number(st.versionCode) > local) {
+      updateBarDismissed = false;
+      applyNativeUpdate(st, null);
+      return;
+    }
     API.version().then(function (v) {
       if (!v || !v.versionCode) return;
-      var local = 0;
-      try { local = Number(window.PazlNative.versionCode()) || 0; } catch (e) {}
-      if (Number(v.versionCode) > local) {
-        updateInfo = v;
-        var dismissed = null;
-        try { dismissed = localStorage.getItem('pazl.updateDismissed'); } catch (e) {}
-        if (dismissed !== String(v.versionCode)) showUpdateBar(v);
+      if (Number(v.versionCode) <= local) {
+        if (st && st.status !== 'idle') clearNativeUpdate();
+        return;
       }
-    }).catch(function () {});
+      updateInfo = v;
+      if (st && Number(st.versionCode) === Number(v.versionCode) && (st.status === 'ready' || st.status === 'downloading')) {
+        applyNativeUpdate(st, v);
+        return;
+      }
+      if (st && st.versionCode && Number(st.versionCode) !== Number(v.versionCode) && st.status !== 'idle') {
+        clearNativeUpdate();
+      }
+      updateDownload = {
+        status: 'available', progress: 0, uri: '',
+        versionCode: Number(v.versionCode) || 0, version: v.version || '', error: ''
+      };
+      var dismissed = null;
+      try { dismissed = localStorage.getItem('pazl.updateDismissed'); } catch (e) {}
+      updateBarDismissed = dismissed === String(v.versionCode);
+      renderUpdateBar();
+    }).catch(function () {
+      if (st) applyNativeUpdate(st, null);
+    });
   }
 
-  function showUpdateBar(v) {
-    if (!els.updateBar) return;
-    els.updateVersion.textContent = v.version || '';
-    els.updateBar.hidden = false;
-    var mb = $('menuBtn');
-    if (mb) mb.classList.add('has-update');
-  }
-
-  function installUpdate() {
-    if (!updateInfo || !updateInfo.url) return;
-    if (window.PazlNative && window.PazlNative.openExternal) {
-      try { window.PazlNative.openExternal(updateInfo.url); return; } catch (e) {}
+  function startUpdate() {
+    if (!updateInfo || !updateInfo.url) { toast('Ссылка обновления недоступна', true); return; }
+    if (updateDownload.status === 'downloading') {
+      updateBarDismissed = false;
+      renderUpdateBar();
+      return;
+    }
+    if (window.PazlNative && window.PazlNative.startUpdate) {
+      updateDownload = {
+        status: 'downloading', progress: 0, uri: '',
+        versionCode: Number(updateInfo.versionCode) || 0, version: updateInfo.version || '', error: ''
+      };
+      updateBarDismissed = false;
+      renderUpdateBar();
+      try {
+        window.PazlNative.startUpdate(updateInfo.url, updateInfo.versionCode, updateInfo.version || '');
+      } catch (e) {
+        window.PazlUpdate.onError(String(e && e.message || e));
+      }
+      return;
     }
     location.href = updateInfo.url;
   }
 
+  function installUpdate() {
+    if (updateDownload.status === 'ready') {
+      if (updateDownload.uri && window.PazlNative && window.PazlNative.installUpdate) {
+        try { window.PazlNative.installUpdate(updateDownload.uri); return; } catch (e) {}
+      }
+      toast('Файл обновления не найден — скачайте заново', true);
+      updateDownload.status = 'available';
+      renderUpdateBar();
+      return;
+    }
+    if (updateDownload.status === 'downloading') {
+      updateBarDismissed = false;
+      renderUpdateBar();
+      return;
+    }
+    startUpdate();
+  }
+
+  function handleUpdateMenu() {
+    if (updateDownload.status === 'ready') installUpdate();
+    else if (updateDownload.status === 'downloading') {
+      updateBarDismissed = false;
+      renderUpdateBar();
+    } else startUpdate();
+  }
+
+  window.PazlUpdate = {
+    onProgress: function (pct) {
+      updateDownload.status = 'downloading';
+      updateDownload.progress = Number(pct) || 0;
+      renderUpdateBar();
+    },
+    onReady: function (uri) {
+      updateDownload.status = 'ready';
+      updateDownload.progress = 100;
+      updateDownload.uri = uri || '';
+      updateBarDismissed = false;
+      renderUpdateBar();
+    },
+    onError: function (message) {
+      updateDownload.status = 'failed';
+      updateDownload.error = String(message || '');
+      updateBarDismissed = false;
+      renderUpdateBar();
+    }
+  };
+
   function escapeAttr(s) {
     return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  }
+
+  var KEY_LOCAL_SOLVED = 'pazl.localSolved.v1';
+  var KEY_LOCAL_HINTS = 'pazl.localHints.v1';
+
+  function loadLocalHints() {
+    try { return JSON.parse(localStorage.getItem(KEY_LOCAL_HINTS) || '{}') || {}; } catch (e) { return {}; }
+  }
+
+  function saveLocalHints() {
+    try { localStorage.setItem(KEY_LOCAL_HINTS, JSON.stringify(state.localHints)); } catch (e) {}
+  }
+
+  function hintKey(t) {
+    if (!t) return '';
+    return t.dateISO || ('free:' + t.day + '-' + t.month + '-' + t.weekday);
+  }
+
+  function getLocalHints(t) {
+    var v = state.localHints[hintKey(t)];
+    return typeof v === 'number' ? v : 0;
+  }
+
+  function setHintCount(t, n) {
+    var key = hintKey(t);
+    if (!key) return;
+    state.localHints[key] = Math.max(0, n | 0);
+    saveLocalHints();
+  }
+
+  function loadLocalSolved() {
+    try { return JSON.parse(localStorage.getItem(KEY_LOCAL_SOLVED) || '{}') || {}; } catch (e) { return {}; }
+  }
+
+  function saveLocalSolved() {
+    try { localStorage.setItem(KEY_LOCAL_SOLVED, JSON.stringify(state.localSolved)); } catch (e) {}
+  }
+
+  function solvedKey(t) {
+    if (!t) return '';
+    return t.dateISO || ('free:' + t.day + '-' + t.month + '-' + t.weekday);
+  }
+
+  function localSolvedRecord(iso) {
+    var rec = state.localSolved[iso];
+    return rec && rec.solved ? rec : null;
+  }
+
+  function recordSolved(t, hints, score, pending, seconds) {
+    var key = solvedKey(t);
+    var rec = {
+      key: key,
+      date: t.dateISO || null,
+      day: t.day,
+      month: t.month,
+      weekday: t.weekday,
+      hints: hints,
+      score: score,
+      solved: true,
+      pending: !!pending,
+      rejected: false,
+      rating: isRatingTarget(),
+      at: Date.now(),
+      seconds: seconds || 0
+    };
+    state.localSolved[key] = rec;
+    saveLocalSolved();
+    return rec;
+  }
+
+  function serverRating() {
+    var me = API.me;
+    return me && me.month === currentMonth() ? (me.rating || 0) : 0;
+  }
+
+  function serverDays() {
+    var me = API.me;
+    return me && me.month === currentMonth() ? (me.solved_days || 0) : 0;
+  }
+
+  function localRating() {
+    var month = currentMonth();
+    var sum = 0;
+    Object.keys(state.localSolved).forEach(function (k) {
+      var r = state.localSolved[k];
+      if (r && r.solved && r.rating && r.date && r.date.slice(0, 7) === month && typeof r.score === 'number') {
+        sum += r.score;
+      }
+    });
+    return sum;
+  }
+
+  function localSolvedCount() {
+    var n = 0;
+    Object.keys(state.localSolved).forEach(function (k) {
+      var r = state.localSolved[k];
+      if (r && r.solved && r.rating && r.date && r.date.slice(0, 7) === currentMonth()) n++;
+    });
+    return n;
+  }
+
+  function queuePendingSolves() {
+    Object.keys(state.localSolved).forEach(function (k) {
+      var r = state.localSolved[k];
+      if (r && r.solved && r.pending && !r.rejected && r.date) {
+        API.queueSolve({ date: r.date, hints: r.hints || 0, seconds: r.seconds || 0, at: r.at || Date.now() });
+      }
+    });
   }
 
   var KEY_SOLUTIONS = 'pazl.solutions.v1';
@@ -1277,8 +1678,9 @@
       if (!t.dateISO && !state.target.dateISO && targetKey(t) === targetKey(state.target)) return;
     }
     state.target = t;
-    var rec = t.dateISO ? state.monthDays[t.dateISO] : null;
-    state.hints = rec && rec.hints ? rec.hints : 0;
+    var rec = t.dateISO ? solvedRecord(t.dateISO) : null;
+    state.hints = Math.max(getLocalHints(t), rec && rec.hints ? rec.hints : 0);
+    if (state.hints) setHintCount(t, state.hints);
     state.viewOnly = false;
     resetPuzzle(false);
     if (rec && rec.solved) showSolvedDate(t.dateISO);
@@ -1305,11 +1707,35 @@
   }
 
   function applyMe(me) {
+    if (!me) { renderAll(); return; }
     state.monthDays = {};
     (me.days || []).forEach(function (d) { state.monthDays[d.date] = d; });
     if (me.player) API.player = me.player;
-    var rec = state.target && state.target.dateISO ? state.monthDays[state.target.dateISO] : null;
+
+    Object.keys(state.localSolved).forEach(function (key) {
+      var loc = state.localSolved[key];
+      if (!loc || !loc.solved || !loc.date) return;
+      var server = state.monthDays[loc.date];
+      if (server && server.solved) {
+        loc.pending = false;
+        loc.rejected = false;
+        loc.synced = true;
+        if (typeof server.score === 'number') loc.score = server.score;
+        if (typeof server.hints === 'number') loc.hints = Math.max(loc.hints || 0, server.hints);
+      } else if (loc.pending && !loc.rejected) {
+        API.queueSolve({ date: loc.date, hints: loc.hints || 0, seconds: loc.seconds || 0, at: loc.at || Date.now() });
+      }
+    });
+    saveLocalSolved();
+
+    var rec = state.target && state.target.dateISO ? solvedRecord(state.target.dateISO) : null;
     if (rec && rec.hints) state.hints = Math.max(state.hints, rec.hints);
+    if (state.target) {
+      var localHints = getLocalHints(state.target);
+      if (localHints > state.hints) state.hints = localHints;
+      state.hints = Math.max(state.hints, rec && rec.hints ? rec.hints : 0);
+      setHintCount(state.target, state.hints);
+    }
     if (rec && rec.solved && !state.solved && !state.drag && state.pieces.every(function (p) { return !p.placed; })) {
       showSolvedDate(state.target.dateISO);
       return;
@@ -1340,11 +1766,17 @@
   /* ---------------- события ---------------- */
   function bindPress(el, fn) {
     if (!el) return;
-    if (window.PointerEvent) {
-      el.addEventListener('pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); fn(); });
-    } else {
-      el.addEventListener('touchstart', function (e) { e.preventDefault(); e.stopPropagation(); fn(); }, { passive: false });
+    var fired = false;
+    function go(e) {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      if (fired) return;
+      fired = true;
+      setTimeout(function () { fired = false; }, 350);
+      fn();
     }
+    if (window.PointerEvent) el.addEventListener('pointerdown', go, { passive: false });
+    el.addEventListener('touchstart', go, { passive: false });
+    el.addEventListener('click', go);
   }
 
   function bindEvents() {
@@ -1392,13 +1824,24 @@
     });
     if ($('updateInstall')) $('updateInstall').addEventListener('click', installUpdate);
     if ($('updateDismiss')) $('updateDismiss').addEventListener('click', function () {
-      if (updateInfo) { try { localStorage.setItem('pazl.updateDismissed', String(updateInfo.versionCode)); } catch (e) {} }
+      if (updateDownload.status === 'available' && updateInfo) {
+        try { localStorage.setItem('pazl.updateDismissed', String(updateInfo.versionCode)); } catch (e) {}
+      }
+      updateBarDismissed = true;
       els.updateBar.hidden = true;
     });
 
     els.modal.addEventListener('click', function (e) {
       var closer = e.target.closest('[data-close]');
       if (closer) { closeModal(); return; }
+      var nav = e.target.closest('[data-sheet-nav]');
+      if (nav) {
+        state.sheetMonth += parseInt(nav.dataset.sheetNav, 10);
+        if (state.sheetMonth < 0) { state.sheetMonth = 11; state.sheetYear--; }
+        if (state.sheetMonth > 11) { state.sheetMonth = 0; state.sheetYear++; }
+        renderDateSheet();
+        return;
+      }
       var day = e.target.closest('[data-date]');
       if (day) {
         setTarget(targetFromISO(day.dataset.date));
@@ -1437,11 +1880,14 @@
 
   /* ---------------- старт ---------------- */
   function init() {
+    state.localSolved = loadLocalSolved();
+    state.localHints = loadLocalHints();
     buildBoard();
     state.pieces = D.PIECE_DEFS.map(function (def) {
       return { id: def.id, def: def, rot: 0, flipped: false, placed: null, locked: false, z: 0 };
     });
-    state.target = targetFromDate(new Date());
+    state.target = targetFromDate(mskNow());
+    state.hints = getLocalHints(state.target);
     paintTargets();
     bindEvents();
     layout();
@@ -1449,7 +1895,8 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { setTimeout(layout, 30); });
     renderAll();
 
-    if (state.target.dateISO && getSavedSolution(state.target.dateISO)) {
+    var bootRec = state.target.dateISO ? solvedRecord(state.target.dateISO) : null;
+    if (bootRec && bootRec.solved && getSavedSolution(state.target.dateISO)) {
       showSolvedDate(state.target.dateISO);
     }
 
@@ -1459,20 +1906,72 @@
     try { dismissed = localStorage.getItem('pazl.rotateDismissed') === '1'; } catch (e) {}
     if (!dismissed && els.rotateHint) els.rotateHint.classList.add('show');
 
+    checkDownloadedUpdate();
+
+    API.onSync = function (me) {
+      if (me) applyMe(me);
+      else renderAll();
+    };
+    API.onSolveSynced = function (entry, res) {
+      var rec = state.localSolved[entry.date];
+      if (rec) {
+        rec.pending = false;
+        rec.rejected = false;
+        rec.synced = true;
+        if (res && typeof res.score === 'number') rec.score = res.score;
+        saveLocalSolved();
+      }
+      renderAll();
+    };
+    API.onSolveRejected = function (entry) {
+      var rec = state.localSolved[entry.date];
+      if (rec) {
+        rec.pending = false;
+        rec.rejected = true;
+        saveLocalSolved();
+      }
+      renderAll();
+    };
+
     API.init().then(function (me) {
       applyMe(me);
       renderAll();
       checkUpdate();
-    }).catch(function () {
+    }).catch(function (err) {
       API.online = false;
-      renderAll();
+      try { console.log('API init failed: ' + (err && err.message) + ' native=' + API.isNative + ' bridge=' + !!(window.PazlNative && window.PazlNative.apiRequest)); } catch (e) {}
+      if (API.me) applyMe(API.me);
+      else renderAll();
       checkUpdate();
+
+      var retryTimer = null;
+      function retryApi() {
+        if (API.online) return;
+        if (retryTimer) return;
+        retryTimer = setTimeout(function () { retryTimer = null; }, 15000);
+        API.init().then(function (me) {
+          applyMe(me);
+          renderAll();
+          checkUpdate();
+        }).catch(function () {});
+      }
+      window.addEventListener('online', retryApi);
+      setInterval(retryApi, 20000);
     });
+
+    var lastMonth = currentMonth();
+    setInterval(function () {
+      var m = currentMonth();
+      if (m === lastMonth) return;
+      lastMonth = m;
+      API.refresh().then(function (me) { applyMe(me); }).catch(function () { renderAll(); });
+    }, 30000);
 
     // инструменты для отладки и тестов (только с ?debug=1)
     if (/[?&]debug=1/.test(location.search)) {
       window.PazlGame = {
         state: state,
+        cells: function (id) { var p = findPiece(id); return p ? pieceCells(p) : null; },
         setTargetISO: function (iso) { setTarget(targetFromISO(iso)); },
         setTargetCombo: function (day, month, weekday) {
           setTarget({ day: day, month: month, weekday: weekday, dateISO: null, real: false });

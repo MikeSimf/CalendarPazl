@@ -2,12 +2,18 @@ package ru.imikea.pazl;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.DownloadManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Vibrator;
 import android.provider.Settings;
 import android.util.Log;
@@ -41,16 +47,34 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.security.cert.CertificateException;
+import java.security.cert.CertificateFactory;
+import java.security.cert.X509Certificate;
 import java.util.UUID;
+
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509TrustManager;
 
 public class MainActivity extends Activity {
     private static final String TAG = "Pazl";
     private static final String APP_ORIGIN = "https://appassets.local";
     private static final String LOG_URL = "https://pazl.imikea.ru/api/clientlog";
+    private static final String UPDATE_FILE = "pazl-update.apk";
+    private static final String APK_MIME = "application/vnd.android.package-archive";
 
     private WebView web;
     private long lastBackPress = 0L;
+    private Handler updateHandler;
+    private Runnable updatePoll;
+    private long updateDownloadId = 0L;
+    private int updateVersionCode = 0;
+    private String updateVersionName = "";
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -140,6 +164,7 @@ public class MainActivity extends Activity {
 
         setContentView(web);
         web.loadUrl("file:///android_asset/www/index.html?native=1");
+        resumeUpdatePolling();
     }
 
     private void hideSystemBars() {
@@ -295,6 +320,240 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+
+    /* ---------------- API-мост ---------------- */
+    private String readAll(InputStream input) throws IOException {
+        if (input == null) return "";
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = input.read(buffer)) != -1) out.write(buffer, 0, read);
+        input.close();
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private void apiRequest(final String method, final String path, final String body,
+                            final String token, final String callbackId) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                int status = 0;
+                String text = "";
+                HttpURLConnection conn = null;
+                try {
+                    if (path == null || !path.startsWith("/")) throw new IOException("bad path");
+                    String verb = method == null ? "GET" : method.toUpperCase();
+                    if (!"GET".equals(verb) && !"POST".equals(verb)) throw new IOException("bad method");
+                    URL url = new URL("https://pazl.imikea.ru/api" + path);
+                    conn = (HttpURLConnection) url.openConnection();
+                    if (conn instanceof javax.net.ssl.HttpsURLConnection) {
+                        javax.net.ssl.SSLSocketFactory tls = Tls.socketFactory(MainActivity.this);
+                        if (tls != null) ((javax.net.ssl.HttpsURLConnection) conn).setSSLSocketFactory(tls);
+                    }
+                    conn.setRequestMethod(verb);
+                    conn.setConnectTimeout(9000);
+                    conn.setReadTimeout(15000);
+                    conn.setRequestProperty("Accept", "application/json");
+                    if (token != null && token.length() > 0) {
+                        conn.setRequestProperty("Authorization", "Bearer " + token);
+                    }
+                    if (body != null && body.length() > 0) {
+                        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                        conn.setDoOutput(true);
+                        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                        conn.setFixedLengthStreamingMode(bytes.length);
+                        conn.getOutputStream().write(bytes);
+                    }
+                    status = conn.getResponseCode();
+                    Log.d(TAG, "api " + path + " -> " + status);
+                    InputStream stream = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                    text = readAll(stream);
+                } catch (Throwable t) {
+                    status = 0;
+                    text = "";
+                    Log.e(TAG, "api " + path + " failed", t);
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+                final int code = status;
+                final String response = text;
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (web != null) {
+                            web.evaluateJavascript(
+                                "window.PazlApi&&PazlApi.onResult(" + JSONObject.quote(callbackId) + "," +
+                                code + "," + JSONObject.quote(response) + ")", null);
+                        }
+                    }
+                });
+            }
+        }, "pazl-api").start();
+    }
+
+    /* ---------------- обновление APK ---------------- */
+    private void jsUpdate(String code) {
+        final String script = code;
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (web != null) web.evaluateJavascript("window.PazlUpdate&&" + script, null);
+            }
+        });
+    }
+
+    private SharedPreferences updatePrefs() {
+        return getSharedPreferences(UpdateService.PREFS, MODE_PRIVATE);
+    }
+
+    private void startUpdateDownload(final String url, final int versionCode, final String versionName) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    if (url == null || !url.startsWith("https://")) {
+                        jsUpdate("PazlUpdate.onError('Некорректная ссылка обновления')");
+                        return;
+                    }
+                    updatePrefs().edit()
+                        .putString("status", "downloading")
+                        .putInt("progress", 0)
+                        .putInt("version_code", versionCode)
+                        .putString("version_name", versionName == null ? "" : versionName)
+                        .remove("uri").remove("error").apply();
+                    Intent service = new Intent(MainActivity.this, UpdateService.class);
+                    service.setAction(UpdateService.ACTION_START);
+                    service.putExtra(UpdateService.EXTRA_URL, url);
+                    service.putExtra(UpdateService.EXTRA_VERSION_CODE, versionCode);
+                    service.putExtra(UpdateService.EXTRA_VERSION_NAME, versionName);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service);
+                    else startService(service);
+                    startUpdatePolling();
+                } catch (Throwable t) {
+                    jsUpdate("PazlUpdate.onError(" + JSONObject.quote(String.valueOf(t.getMessage())) + ")");
+                }
+            }
+        });
+    }
+
+    private String updateStateJson() {
+        JSONObject out = new JSONObject();
+        try {
+            SharedPreferences p = updatePrefs();
+            String status = p.getString("status", "idle");
+            int progress = p.getInt("progress", 0);
+            int versionCode = p.getInt("version_code", 0);
+            String versionName = p.getString("version_name", "");
+            if ("ready".equals(status)) {
+                File apk = ApkProvider.fileFor(this);
+                if (!apk.exists() || apk.length() == 0) {
+                    status = "idle";
+                } else {
+                    out.put("uri", ApkProvider.uriFor(this).toString());
+                    out.put("size", apk.length());
+                }
+            }
+            if ("downloading".equals(status) && progress < 0) progress = 0;
+            out.put("status", status);
+            out.put("progress", progress);
+            out.put("versionCode", versionCode);
+            out.put("version", versionName);
+            if ("failed".equals(status)) out.put("message", p.getString("error", ""));
+        } catch (Throwable t) {
+            try { out.put("status", "failed"); } catch (Throwable ignored) {}
+        }
+        return out.toString();
+    }
+
+    private void startUpdatePolling() {
+        stopUpdatePolling();
+        updateHandler = new Handler(Looper.getMainLooper());
+        updatePoll = new Runnable() {
+            @Override public void run() {
+                try {
+                    JSONObject st = new JSONObject(updateStateJson());
+                    String status = st.optString("status");
+                    if ("downloading".equals(status)) {
+                        jsUpdate("PazlUpdate.onProgress(" + st.optInt("progress", 0) + ")");
+                        updateHandler.postDelayed(this, 500);
+                    } else if ("ready".equals(status)) {
+                        String uri = st.optString("uri", "");
+                        updatePrefs().edit().putString("uri", uri).apply();
+                        jsUpdate("PazlUpdate.onReady(" + JSONObject.quote(uri) + ")");
+                    } else if ("failed".equals(status)) {
+                        jsUpdate("PazlUpdate.onError('Не удалось скачать обновление')");
+                    }
+                } catch (Throwable ignored) {}
+            }
+        };
+        updateHandler.post(updatePoll);
+    }
+
+    private void stopUpdatePolling() {
+        if (updateHandler != null && updatePoll != null) updateHandler.removeCallbacks(updatePoll);
+        updateHandler = null;
+        updatePoll = null;
+    }
+
+    private void resumeUpdatePolling() {
+        try {
+            SharedPreferences p = updatePrefs();
+            updateVersionCode = p.getInt("version_code", 0);
+            updateVersionName = p.getString("version_name", "");
+            if ("downloading".equals(p.getString("status", "idle"))) startUpdatePolling();
+        } catch (Throwable ignored) {}
+    }
+
+    private void clearUpdate() {
+        try { stopService(new Intent(this, UpdateService.class)); } catch (Throwable ignored) {}
+        updateVersionCode = 0;
+        updateVersionName = "";
+        stopUpdatePolling();
+        try {
+            File apk = ApkProvider.fileFor(this);
+            if (apk.exists()) apk.delete();
+            File tmp = new File(apk.getPath() + ".part");
+            if (tmp.exists()) tmp.delete();
+        } catch (Throwable ignored) {}
+        updatePrefs().edit().clear().apply();
+    }
+
+    private void installDownloaded(final String uriString) {
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
+                installDownloadedOnUi(uriString);
+            }
+        });
+    }
+
+    private void installDownloadedOnUi(String uriString) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getPackageManager().canRequestPackageInstalls()) {
+            Toast.makeText(this, "Разрешите установку приложений из этого источника", Toast.LENGTH_LONG).show();
+            try {
+                Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(settings);
+            } catch (Throwable ignored) {}
+            return;
+        }
+        try {
+            File apk = ApkProvider.fileFor(this);
+            if (!apk.exists()) {
+                Toast.makeText(this, "Файл обновления не найден", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) apk.setReadable(true, false);
+            Uri apkUri = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                ? ApkProvider.uriFor(this)
+                : Uri.fromFile(apk);
+            intent.setDataAndType(apkUri, APK_MIME);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Не удалось открыть установщик: " + t.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     public class Bridge {
         @JavascriptInterface
         public String deviceId() { return MainActivity.this.deviceId(); }
@@ -326,6 +585,23 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openExternal(String url) { MainActivity.this.openExternal(url); }
+
+        @JavascriptInterface
+        public void apiRequest(String method, String path, String body, String token, String callbackId) {
+            MainActivity.this.apiRequest(method, path, body, token, callbackId);
+        }
+
+        @JavascriptInterface
+        public String updateState() { return updateStateJson(); }
+
+        @JavascriptInterface
+        public void startUpdate(String url, int versionCode, String versionName) { startUpdateDownload(url, versionCode, versionName); }
+
+        @JavascriptInterface
+        public void installUpdate(String uri) { installDownloaded(uri); }
+
+        @JavascriptInterface
+        public void clearUpdate() { MainActivity.this.clearUpdate(); }
 
         @JavascriptInterface
         public void setKeepScreenOn(boolean on) {

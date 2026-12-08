@@ -485,3 +485,22 @@ select:focus,input:focus{border-color:#4b6390}
 @media (max-width:700px){.hint-item{width:calc(50% - 4px)}}
 @media (max-height:430px){.tool{height:48px}.toolrail{gap:5px}}
 @media (max-height:380px){.tool{height:44px}.toolrail{gap:4px}}
+
+/* update progress */
+.update-bar .up-percent{font-size:9px;font-weight:800;color:#9fb0c9;min-width:26px;text-align:right}
+.update-bar .up-progress{display:none;width:56px;height:4px;border-radius:99px;background:#1e2940;overflow:hidden;flex:0 0 auto}
+.update-bar .up-progress.on{display:block}
+.update-bar .up-progress i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#f2c14e,#ffe08a);transition:width .25s ease}
+.update-bar .up-dot.ready{background:#f2c14e;box-shadow:0 0 8px rgba(242,193,78,.8)}
+.update-bar .up-dot.error{background:#e2584c;box-shadow:0 0 8px rgba(226,88,76,.8)}
+.update-bar .up-btn:disabled{opacity:.55}
+
+/* month chooser */
+.cal-head{gap:4px}
+.cal-arrow{width:26px;height:26px;border-radius:8px;border:1px solid #233048;background:#0f1624;color:#c9d5e8;font-size:16px;line-height:1;display:flex;align-items:center;justify-content:center;padding:0}
+.cal-arrow:hover{background:#182338}
+.cal-head .cal-month{flex:1;text-align:center;font-size:13px}
+.rating-month-note{font-size:9.5px;line-height:1.35;margin:-2px 0 8px;font-weight:700}
+.rating-month-note.on{color:#7ad9b1}
+.rating-month-note.off{color:#d9a35f}
+.cal-day.pending .sc{color:#f2c14e}

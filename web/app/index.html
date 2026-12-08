@@ -47,8 +47,10 @@
   </header>
 
   <div id="updateBar" class="update-bar" hidden>
-    <span class="up-dot"></span>
-    <span>Новая версия <b id="updateVersion"></b></span>
+    <span class="up-dot" id="updateDot"></span>
+    <span id="updateText">Новая версия <b id="updateVersion"></b></span>
+    <span id="updatePercent" class="up-percent"></span>
+    <span id="updateProgressWrap" class="up-progress"><i id="updateProgress"></i></span>
     <button id="updateInstall" class="up-btn">Обновить</button>
     <button id="updateDismiss" class="up-close" aria-label="Скрыть">×</button>
   </div>

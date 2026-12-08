@@ -20,8 +20,12 @@
   }
 
   function currentMonth() {
-    var d = new Date();
-    return d.getFullYear() + '-' + (d.getMonth() < 9 ? '0' : '') + (d.getMonth() + 1);
+    var d = new Date(Date.now() + 3 * 3600 * 1000);
+    return d.getUTCFullYear() + '-' + (d.getUTCMonth() < 9 ? '0' : '') + (d.getUTCMonth() + 1);
+  }
+
+  function mskMonth() {
+    return new Date(Date.now() + 3 * 3600 * 1000).getUTCMonth();
   }
 
   function monthLabel(ym) {
@@ -71,11 +75,12 @@
   }
 
   function loadStats() {
+    if ($('ratingMonthWord')) $('ratingMonthWord').textContent = MONTHS[mskMonth()];
     get('/api/stats').then(function (s) {
       if ($('statPlayers')) $('statPlayers').textContent = s.players;
       if ($('statSolved')) $('statSolved').textContent = s.solved;
       if ($('statPlayersLabel')) $('statPlayersLabel').textContent = plural(s.players, 'игрок', 'игрока', 'игроков');
-      if ($('statSolvedLabel')) $('statSolvedLabel').textContent = plural(s.solved, 'день', 'дня', 'дней') + ' собрано в ' + MONTHS_GEN[new Date().getMonth()];
+      if ($('statSolvedLabel')) $('statSolvedLabel').textContent = plural(s.solved, 'день', 'дня', 'дней') + ' собрано в ' + MONTHS_GEN[mskMonth()];
     }).catch(function () {});
   }
 
@@ -83,7 +88,7 @@
     get('/api/version').then(function (v) {
       if ($('apkSize')) $('apkSize').textContent = formatSize(v.size);
       if ($('dlSize')) $('dlSize').textContent = formatSize(v.size);
-      if ($('dlVersion')) $('dlVersion').textContent = v.version || '1.0.0';
+      if ($('dlVersion')) $('dlVersion').textContent = v.version || '1.0.4';
       if ($('dlDate')) $('dlDate').textContent = formatDate(v.updated);
     }).catch(function () {});
   }
