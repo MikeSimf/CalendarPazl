@@ -535,3 +535,23 @@ select:focus,input:focus{border-color:#4b6390}
 .rating-status{font-size:9.5px;color:#7f90ab;margin-top:8px}
 .rating-loading{padding:26px 12px;text-align:center;color:#8495b1;font-size:11px;line-height:1.5}
 .rating-table td.rating-empty{text-align:center;color:#8495b1;padding:24px 12px;line-height:1.5}
+
+/* potential score of the current day */
+.day-score{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  height:38px;min-width:56px;padding:0 9px;border-radius:12px;
+  border:1px solid var(--line);background:rgba(255,255,255,.035);
+}
+.day-score b{font-size:14px;font-weight:800;color:#fff;line-height:1.05;font-variant-numeric:tabular-nums}
+.day-score span{font-size:8px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:#8495b1;line-height:1.2;white-space:nowrap}
+.day-score.dim b{color:#9aa8bd}
+.day-score.dim span{color:#71829e}
+@media (max-width:860px){
+  .day-score{padding:0 7px;min-width:48px}
+  .day-score span{font-size:7px}
+}
+@media (max-width:720px){
+  .day-score{height:34px;padding:0 6px;min-width:42px}
+  .day-score b{font-size:12px}
+  .day-score span{display:none}
+}

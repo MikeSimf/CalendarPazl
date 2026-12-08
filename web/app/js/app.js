@@ -38,6 +38,7 @@
     targetDay: $('targetDay'), targetMonth: $('targetMonth'), targetWeekday: $('targetWeekday'),
     targetSolved: $('targetSolved'),
     ratingValue: $('ratingValue'), avatarLetter: $('avatarLetter'), onlineDot: $('onlineDot'),
+    dayScoreValue: $('dayScoreValue'), dayScoreLabel: $('dayScoreLabel'), dayScoreChip: $('dayScoreChip'),
     progressBar: $('progressBar'), statusText: $('statusText'), conflictText: $('conflictText'),
     hintBadge: $('hintBadge'),
     modal: $('modal'), modalCard: $('modalCard'),
@@ -433,6 +434,20 @@
     els.targetWeekday.textContent = WEEKDAYS_SHORT[t.weekday];
     var rec = solvedRecord(t.dateISO);
     els.targetSolved.hidden = !(rec && rec.solved);
+
+    if (isRatingTarget()) {
+      var dayScore = state.viewOnly && rec && typeof rec.score === 'number'
+        ? rec.score
+        : Math.max(0, 1000 - 100 * (state.hints || 0));
+      els.dayScoreValue.textContent = dayScore;
+      els.dayScoreLabel.textContent = 'за день';
+      els.dayScoreChip.classList.remove('dim');
+    } else {
+      els.dayScoreValue.textContent = '—';
+      els.dayScoreLabel.textContent = 'без рейтинга';
+      els.dayScoreChip.classList.add('dim');
+    }
+    els.dayScoreChip.title = 'Сколько даст этот день: 1000 минус 100 за каждую подсказку';
 
     els.ratingValue.textContent = Math.max(serverRating(), localRating());
     var name = (API.player && (API.player.display_name || API.player.code)) || '';
@@ -1280,7 +1295,7 @@
     var html = '' +
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Рейтинг игроков</h2>' +
-      '<p class="sub">Текущий месяц по Москве. За собранный день — 1000 баллов минус 100 за каждую подсказку.</p>' +
+      '<p class="sub">За собранный день — 1000 баллов минус 100 за каждую подсказку.</p>' +
       '<div id="ratingList" class="rating-list"><div class="rating-loading">Загружаю рейтинг…</div></div>' +
       '<div class="modal-actions"><button class="btn ghost" id="ratingRefresh">Обновить</button>' +
       '<button class="btn primary" data-close>Закрыть</button></div>';
@@ -1322,7 +1337,7 @@
       '<button class="menu-item" data-menu="rating"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Рейтинг игроков<i class="chev"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></i></button>' +
       download +
       (updateMenuLabel() ? '<button class="menu-item" data-menu="update"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>' + escapeAttr(updateMenuLabel()) + '<i class="chev"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></i></button>' : '') +
-      '<button class="menu-item" data-menu="reset"><svg viewBox="0 0 24 24"><path d="M4 4v6h6"/><path d="M4.5 10a8 8 0 1 1 2 6"/></svg>Сбросить поле</button>' +
+      '<button class="menu-item" data-menu="checkupdate"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v6h-6"/></svg>Проверить обновление</button>' +
       '<button class="menu-item" data-menu="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg>О приложении</button>' +
       '</div>' +
       '<p class="free-note" style="margin-top:14px">Календарь-пазл · ' + (API.isNative ? 'Android ' + (API.appVersion || '') : 'веб-версия') + '</p>';
@@ -1331,10 +1346,10 @@
       btn.onclick = function () {
         var act = btn.dataset.menu;
         if (act === 'rules') openRules();
-        else if (act === 'reset') { closeModal(); resetPuzzle(); }
         else if (act === 'about') openAbout();
         else if (act === 'rating') openRating();
         else if (act === 'update') handleUpdateMenu();
+        else if (act === 'checkupdate') { closeModal(); manualUpdateCheck(); }
       };
     });
   }
@@ -1344,7 +1359,7 @@
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Календарь-пазл</h2>' +
       '<p class="sub">Головоломка на каждый день. Восемь фигур, поле с числами, месяцами и днями недели.</p>' +
-      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.8') + '. Сервер: pazl.imikea.ru.</span></div>' +
+      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.9') + '. Сервер: pazl.imikea.ru.</span></div>' +
       '<div class="modal-actions"><button class="btn primary" data-close>Закрыть</button></div>';
     openModal(html, 'about-modal');
   }
@@ -1461,6 +1476,48 @@
     }
     if (st.status === 'ready' && st.versionCode && Number(st.versionCode) <= local) clearNativeUpdate();
     return false;
+  }
+
+  function manualUpdateCheck() {
+    if (!API.isNative) { toast('Обновления доступны в приложении для Android'); return; }
+    var st = nativeUpdateState();
+    var local = localVersionCode();
+    if (st && st.status === 'ready' && Number(st.versionCode) > local) {
+      updateBarDismissed = false;
+      applyNativeUpdate(st, updateInfo);
+      toast('Обновление уже скачано — нажмите «Установить»');
+      return;
+    }
+    if (st && st.status === 'downloading') {
+      updateBarDismissed = false;
+      applyNativeUpdate(st, updateInfo);
+      toast('Обновление уже скачивается');
+      return;
+    }
+    toast('Проверяю обновление…');
+    API.version().then(function (v) {
+      if (!v || !v.versionCode) throw new Error('bad version');
+      local = localVersionCode();
+      if (Number(v.versionCode) <= local) {
+        updateInfo = null;
+        updateDownload = { status: 'idle', progress: 0, uri: '', versionCode: 0, version: '', error: '' };
+        if (els.updateBar) els.updateBar.hidden = true;
+        var mb = $('menuBtn');
+        if (mb) mb.classList.remove('has-update');
+        toast('У вас последняя версия');
+        return;
+      }
+      updateInfo = v;
+      updateDownload = {
+        status: 'available', progress: 0, uri: '',
+        versionCode: Number(v.versionCode) || 0, version: v.version || '', error: ''
+      };
+      updateBarDismissed = false;
+      renderUpdateBar();
+      toast('Доступно обновление ' + v.version);
+    }).catch(function () {
+      toast('Не удалось проверить обновление', true);
+    });
   }
 
   function checkUpdate() {
