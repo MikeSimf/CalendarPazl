@@ -8,26 +8,47 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
-import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.ValueCallback;
 import android.webkit.WebViewClient;
+import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLConnection;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.UUID;
 
 public class MainActivity extends Activity {
     private static final String TAG = "Pazl";
+    private static final String APP_ORIGIN = "https://appassets.local";
+    private static final String LOG_URL = "https://pazl.imikea.ru/api/clientlog";
+
     private WebView web;
     private long lastBackPress = 0L;
 
@@ -35,10 +56,20 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        try {
+            setup();
+        } catch (Throwable t) {
+            fatal(t);
+        }
+    }
+
+    private void setup() {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setBackgroundDrawableResource(R.color.ink);
         hideSystemBars();
+        sendPendingCrash();
 
+        WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(15, 20, 32));
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -49,6 +80,8 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
+        s.setAllowFileAccessFromFileURLs(true);
+        s.setAllowUniversalAccessFromFileURLs(true);
         s.setAllowContentAccess(false);
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
@@ -70,8 +103,33 @@ public class MainActivity extends Activity {
         });
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                if ("appassets.local".equals(u.getHost())) return assetResponse(u.getPath());
+                return null;
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                Log.d(TAG, "PAGE FINISHED " + url);
+                view.evaluateJavascript(
+                    "(function(){try{var a=document.getElementById(\"app\");return JSON.stringify({txt:(document.body.innerText||\"\").slice(0,200),n:document.querySelectorAll(\"*\").length,ah:a?getComputedStyle(a).height:null,aw:a?getComputedStyle(a).width:null,w:innerWidth,h:innerHeight,err:window.__lastError||null});}catch(e){return \"ERR \"+e;}})()",
+                    new ValueCallback<String>() {
+                        @Override public void onReceiveValue(String value) { Log.d(TAG, "DOM " + value); }
+                    });
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame() && "appassets.local".equals(request.getUrl().getHost())) {
+                    view.loadUrl("file:///android_asset/www/index.html?native=1");
+                }
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
+                if ("appassets.local".equals(u.getHost())) return false;
                 if ("file".equals(u.getScheme())) return false;
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, u));
@@ -85,21 +143,31 @@ public class MainActivity extends Activity {
     }
 
     private void hideSystemBars() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            getWindow().setDecorFitsSystemWindows(false);
-            WindowInsetsController c = getWindow().getInsetsController();
-            if (c != null) {
-                c.hide(WindowInsets.Type.systemBars());
-                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN);
+    }
+
+    private WebResourceResponse assetResponse(String path) {
+        if (path == null || path.length() == 0 || "/".equals(path)) path = "/index.html";
+        String assetPath = "www" + path;
+        try {
+            InputStream is = getAssets().open(assetPath);
+            String mime = URLConnection.guessContentTypeFromName(assetPath);
+            if (mime == null) {
+                if (assetPath.endsWith(".woff2")) mime = "font/woff2";
+                else if (assetPath.endsWith(".js")) mime = "application/javascript";
+                else if (assetPath.endsWith(".css")) mime = "text/css";
+                else if (assetPath.endsWith(".svg")) mime = "image/svg+xml";
+                else mime = "application/octet-stream";
             }
-        } else {
-            getWindow().getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_FULLSCREEN);
+            return new WebResourceResponse(mime, "UTF-8", is);
+        } catch (IOException e) {
+            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, new ByteArrayInputStream(new byte[0]));
         }
     }
 
@@ -120,69 +188,152 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void vibrate(int ms, int amplitude) {
+    private void vibrate(int ms) {
         try {
             Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
-            if (v == null || !v.hasVibrator()) return;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                v.vibrate(VibrationEffect.createOneShot(ms, Math.max(1, Math.min(255, amplitude))));
-            } else {
-                v.vibrate(ms);
-            }
+            if (v != null && v.hasVibrator()) v.vibrate(ms);
         } catch (Exception ignored) {}
     }
 
     private String deviceId() {
         SharedPreferences p = getSharedPreferences("pazl", MODE_PRIVATE);
         String id = p.getString("device_id", null);
-        if (id == null || id.length() < 8) {
-            id = UUID.randomUUID().toString();
-            p.edit().putString("device_id", id).apply();
-        }
+        if (id != null && id.length() >= 8) return id;
+        try {
+            String androidId = Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+            if (androidId != null && androidId.length() >= 8) {
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                byte[] digest = md.digest(("pazl:" + androidId).getBytes(StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder("a");
+                for (byte b : digest) sb.append(String.format("%02x", b));
+                id = sb.toString();
+            }
+        } catch (Exception ignored) {}
+        if (id == null || id.length() < 8) id = UUID.randomUUID().toString();
+        p.edit().putString("device_id", id).apply();
         return id;
+    }
+
+    private void sendPendingCrash() {
+        final File file = new File(getFilesDir(), "crash.txt");
+        if (!file.exists()) return;
+        try {
+            byte[] data = new byte[(int) Math.min(file.length(), 64000)];
+            FileInputStream in = new FileInputStream(file);
+            int read = in.read(data);
+            in.close();
+            file.delete();
+            if (read > 0) sendLog("crash", "Предыдущий запуск завершился с ошибкой", new String(data, 0, read, StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {}
+    }
+
+    private void writeCrash(Throwable t) {
+        try {
+            StringWriter sw = new StringWriter();
+            t.printStackTrace(new PrintWriter(sw));
+            File f = new File(getFilesDir(), "crash.txt");
+            FileOutputStream out = new FileOutputStream(f, true);
+            out.write(("---\n" + sw.toString() + "\n").getBytes(StandardCharsets.UTF_8));
+            out.close();
+        } catch (Throwable ignored) {}
+    }
+
+    private void fatal(Throwable t) {
+        writeCrash(t);
+        StringWriter sw = new StringWriter();
+        t.printStackTrace(new PrintWriter(sw));
+        String trace = sw.toString();
+        try {
+            TextView tv = new TextView(this);
+            tv.setText("Ошибка запуска приложения\n\n" + trace + "\nПодробности отправлены на сервер.");
+            tv.setTextSize(11);
+            tv.setTextColor(Color.WHITE);
+            tv.setBackgroundColor(Color.BLACK);
+            tv.setPadding(28, 28, 28, 28);
+            setContentView(tv);
+        } catch (Throwable ignored) {}
+        sendLog("fatal", String.valueOf(t.getMessage()), trace);
+    }
+
+    private void sendLog(String kind, String message, String stack) {
+        final String safeKind = kind == null ? "app" : kind;
+        final String safeMessage = message == null ? "" : (message.length() > 2000 ? message.substring(0, 2000) : message);
+        final String safeStack = stack == null ? "" : (stack.length() > 12000 ? stack.substring(0, 12000) : stack);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                HttpURLConnection conn = null;
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("device_id", deviceId());
+                    body.put("version", BuildConfig.VERSION_NAME);
+                    body.put("version_code", BuildConfig.VERSION_CODE);
+                    body.put("platform", "android");
+                    body.put("kind", safeKind);
+                    body.put("message", safeMessage);
+                    body.put("stack", safeStack);
+                    byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+                    conn = (HttpURLConnection) new URL(LOG_URL).openConnection();
+                    conn.setConnectTimeout(5000);
+                    conn.setReadTimeout(5000);
+                    conn.setRequestMethod("POST");
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                    conn.getOutputStream().write(bytes);
+                    conn.getResponseCode();
+                } catch (Throwable ignored) {
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            }
+        }, "pazl-log").start();
+    }
+
+    private void openExternal(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception ignored) {}
     }
 
     public class Bridge {
         @JavascriptInterface
-        public String deviceId() {
-            return MainActivity.this.deviceId();
-        }
+        public String deviceId() { return MainActivity.this.deviceId(); }
 
         @JavascriptInterface
-        public String platform() {
-            return "android";
-        }
+        public String platform() { return "android"; }
 
         @JavascriptInterface
-        public String version() {
-            return BuildConfig.VERSION_NAME;
-        }
+        public String version() { return BuildConfig.VERSION_NAME; }
 
         @JavascriptInterface
-        public int sdk() {
-            return Build.VERSION.SDK_INT;
-        }
+        public int versionCode() { return BuildConfig.VERSION_CODE; }
+
+        @JavascriptInterface
+        public int sdk() { return Build.VERSION.SDK_INT; }
 
         @JavascriptInterface
         public void haptic(String kind) {
-            if ("heavy".equals(kind)) vibrate(22, 180);
-            else if ("win".equals(kind)) vibrate(90, 255);
-            else if ("error".equals(kind)) vibrate(35, 120);
-            else vibrate(10, 90);
+            if ("heavy".equals(kind)) vibrate(22);
+            else if ("win".equals(kind)) vibrate(90);
+            else if ("error".equals(kind)) vibrate(35);
+            else vibrate(10);
         }
 
         @JavascriptInterface
-        public void openExternal(String url) {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-            } catch (Exception ignored) {}
+        public void logError(String message, String stack) {
+            sendLog("js", message, stack);
         }
+
+        @JavascriptInterface
+        public void openExternal(String url) { MainActivity.this.openExternal(url); }
 
         @JavascriptInterface
         public void setKeepScreenOn(boolean on) {
-            runOnUiThread(() -> {
-                if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
             });
         }
     }

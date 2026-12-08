@@ -1,1 +1,173 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Календарь-пазл</title></head><body><h1>Календарь-пазл</h1></body></html>
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Календарь-пазл — головоломка на каждый день</title>
+<meta name="description" content="Android-головоломка «Календарь-пазл»: восемь деталей, поле с числами, месяцами и днями недели. Соберите выбранную дату, получайте рейтинг за каждый день месяца.">
+<meta property="og:title" content="Календарь-пазл">
+<meta property="og:description" content="Восемь деталей, поле-календарь и любая дата. Скачайте приложение для Android.">
+<meta property="og:image" content="https://pazl.imikea.ru/assets/hero.png">
+<meta property="og:url" content="https://pazl.imikea.ru/">
+<meta name="theme-color" content="#0a0f1a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1420'/%3E%3Crect x='12' y='14' width='40' height='36' rx='8' fill='%23f8f3e7'/%3E%3Crect x='19' y='27' width='8' height='8' rx='2' fill='%23e2584c'/%3E%3Crect x='30' y='27' width='8' height='8' rx='2' fill='%233f7fdc'/%3E%3Crect x='41' y='27' width='8' height='8' rx='2' fill='%23f0c24a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header class="site-head">
+  <div class="wrap">
+    <a class="logo" href="/">
+      <span class="logo-mark"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="4"/><path d="M3 9h18M8 2v4M16 2v4"/><rect class="a" x="7" y="12" width="4" height="4" rx="1"/><rect class="b" x="13" y="12" width="4" height="4" rx="1"/></svg></span>
+      <span>Календарь-пазл</span>
+    </a>
+    <nav class="site-nav">
+      <a href="/rules">Правила</a>
+      <a href="/rating">Рейтинг</a>
+      <a href="#download">Скачать</a>
+    </nav>
+    <div class="head-cta"><a class="btn btn-primary" href="/pazl.apk">Скачать APK</a></div>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap">
+      <div class="hero-copy">
+        <div class="eyebrow"><i></i> Головоломка на каждый день</div>
+        <h1>Собери<br><span>свой день</span></h1>
+        <p class="lead">Восемь деталей, поле с числами, месяцами и днями недели. Выберите дату — и закройте все клетки, кроме трёх: числа, месяца и дня недели.</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary btn-lg" href="/pazl.apk">
+            <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>
+            Скачать для Android
+          </a>
+          <a class="btn btn-lg" href="/rating">Смотреть рейтинг</a>
+        </div>
+        <div class="hero-meta">Android 6.0+ · <b id="apkSize">2,3 МБ</b> · бесплатно, без рекламы</div>
+      </div>
+      <div class="hero-visual">
+        <div class="phone"><div class="phone-screen"><img src="/assets/hero.png" alt="Экран приложения «Календарь-пазл»" width="1600" height="900"></div></div>
+        <div class="float-card"><span class="dot">25</span><div><b>25 декабря · пятница</b><span>цель открыта, остальное закрыто</span></div></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="stats">
+    <div class="wrap">
+      <div class="stat-item"><b id="statPlayers">—</b><span id="statPlayersLabel">игроков</span></div>
+      <div class="stat-item"><b id="statSolved">—</b><span id="statSolvedLabel">дней собрано в декабре</span></div>
+      <div class="stat-item"><b>1 000</b><span>баллов за день без подсказок</span></div>
+      <div class="stat-item"><b>8</b><span>деталей на поле</span></div>
+    </div>
+  </div>
+
+  <section class="block">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="kicker">Что внутри</div>
+        <h2>Простая механика, честный вызов</h2>
+        <p>Никаких таймеров и жизней. Только восемь фигур, поле-календарь и дата, которую нужно оставить открытой.</p>
+      </div>
+      <div class="features">
+        <div class="feature">
+          <div class="ico"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></div>
+          <h3>Восемь фигур</h3>
+          <p>Семь гексамино и одно пентамино. Каждую деталь можно вращать на 90° и переворачивать зеркально.</p>
+        </div>
+        <div class="feature">
+          <div class="ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+          <h3>Любая дата</h3>
+          <p>Можно собрать даже несуществующую комбинацию вроде 31 февраля — решение существует для любой раскладки.</p>
+        </div>
+        <div class="feature">
+          <div class="ico"><svg viewBox="0 0 24 24"><path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.1V17h5v-1.1c0-.8.4-1.6 1.1-2.1A6 6 0 0 0 12 3z"/></svg></div>
+          <h3>Подсказки</h3>
+          <p>Выберите деталь — приложение поставит её на правильное место. Каждая подсказка снижает результат дня на 100.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" style="padding-top:8px">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="kicker">Как играть</div>
+        <h2>Четыре шага до собранного дня</h2>
+      </div>
+      <div class="steps">
+        <div class="step"><h3>Выберите дату</h3><p>Сегодняшнюю или любую другую в текущем месяце. Число, месяц и день недели останутся открытыми.</p></div>
+        <div class="step"><h3>Разложите детали</h3><p>Тяните фигуры из правой панели на поле. Все восемь деталей всегда перед глазами.</p></div>
+        <div class="step"><h3>Вращайте второй рукой</h3><p>Держите деталь пальцем и нажимайте кнопки поворота и отражения слева — деталь не отпускается.</p></div>
+        <div class="step"><h3>Уберите конфликты</h3><p>Красная штриховка показывает пересечения. Деталь можно оставить, но победа засчитается только без ошибок.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="rating-preview">
+    <div class="wrap">
+      <div class="section-head">
+        <div class="kicker">Рейтинг</div>
+        <h2>Кто лучше всех собирает декабрь</h2>
+        <p>За каждый собранный день — 1000 баллов минус 100 за каждую подсказку. Один день засчитывается один раз, сумма — за месяц.</p>
+      </div>
+      <div class="rating-card">
+        <div class="rating-head">
+          <h3>Топ игроков</h3>
+          <span class="month" id="ratingMonth">декабрь 2026</span>
+          <a href="/rating">Весь рейтинг →</a>
+        </div>
+        <table class="rating">
+          <thead><tr><th>#</th><th>Игрок</th><th>Дней</th><th style="text-align:right">Рейтинг</th></tr></thead>
+          <tbody id="ratingBody"><tr><td colspan="4" class="empty">Загружаю рейтинг…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="download">
+    <div class="wrap">
+      <div class="download">
+        <div class="dl-card">
+          <div class="apk-badge">
+            <span class="apk-icon"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M11 18h2"/></svg></span>
+            <div><b>Календарь-пазл для Android</b><span>Отдельное приложение, работает офлайн</span></div>
+          </div>
+          <h2>Скачайте приложение</h2>
+          <p>Альбомная ориентация, крупное поле и все восемь деталей на боковой панели. Прогресс и рейтинг привязываются к устройству.</p>
+          <a class="btn btn-primary btn-lg" href="/pazl.apk" id="downloadBtn">
+            <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>
+            Скачать APK · <span id="dlSize">303 КБ</span>
+          </a>
+          <div class="dl-meta">
+            <span>Версия <b id="dlVersion">1.0.3</b></span>
+            <span>Android 6.0+</span>
+            <span>Обновление <b id="dlDate">—</b></span>
+            <span>Без рекламы</span>
+          </div>
+        </div>
+        <div class="qr-card">
+          <div class="qr"><img src="/assets/qr.svg" alt="QR-код на сайт pazl.imikea.ru"></div>
+          <h3>Открыть на телефоне</h3>
+          <p>Наведите камеру на QR-код — сайт откроется на телефоне. Скачайте APK и откройте файл: Android попросит разрешить установку из этого источника.</p>
+          <p>Обновления приложение проверяет само — новая версия появится в меню и на этой странице.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <div class="wrap">
+    <p>© 2026 Календарь-пазл · pazl.imikea.ru</p>
+    <div class="links">
+      <a href="/rules">Правила</a>
+      <a href="/rating">Рейтинг</a>
+      <a href="https://github.com/MikeSimf/CalendarPazl" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </div>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>

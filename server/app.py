@@ -26,6 +26,7 @@ HOST = os.environ.get("PAZL_HOST", "127.0.0.1")
 TZ = ZoneInfo("Europe/Moscow")
 MAX_BODY = 32 * 1024
 MAX_HINTS = 20
+VERSION_FILE = os.environ.get("PAZL_VERSION", os.path.join(os.path.dirname(os.path.abspath(__file__)), "version.json"))
 BASE_SCORE = 1000
 HINT_COST = 100
 
@@ -98,6 +99,18 @@ def init_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_days_date ON days(date);
             CREATE INDEX IF NOT EXISTS idx_days_player ON days(player_id);
+            CREATE TABLE IF NOT EXISTS client_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL,
+                device_id TEXT,
+                version TEXT,
+                version_code INTEGER,
+                platform TEXT,
+                kind TEXT,
+                message TEXT,
+                stack TEXT,
+                ip TEXT
+            );
             """
         )
         conn.commit()
@@ -337,6 +350,25 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, **data})
             return
 
+        if path == "/api/version":
+            data = {
+                "version": "1.0.0",
+                "versionCode": 1,
+                "size": 0,
+                "url": "https://pazl.imikea.ru/pazl.apk",
+                "updated": "",
+                "notes": "",
+            }
+            try:
+                with open(VERSION_FILE, "r", encoding="utf-8") as fh:
+                    loaded = json.load(fh)
+                if isinstance(loaded, dict):
+                    data.update(loaded)
+            except (OSError, ValueError):
+                pass
+            self._json(200, {"ok": True, **data})
+            return
+
         if path == "/api/stats":
             month = month_key()
             with db() as conn:
@@ -355,6 +387,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/register":
             self._register(payload)
+            return
+        if path == "/api/clientlog":
+            self._clientlog(payload)
             return
         if path == "/api/profile":
             self._profile(payload)
@@ -400,6 +435,35 @@ class Handler(BaseHTTPRequestHandler):
             conn.commit()
             row = conn.execute("SELECT * FROM players WHERE id = ?", (cur.lastrowid,)).fetchone()
         self._json(201, {"ok": True, "token": token, "player": player_json(row), "new": True})
+
+    def _clientlog(self, payload: dict):
+        def clean(value, limit):
+            if not isinstance(value, str):
+                return ""
+            value = value[:limit]
+            return value
+
+        device = clean(payload.get("device_id"), 160)
+        kind = clean(payload.get("kind"), 32) or "app"
+        message = clean(payload.get("message"), 2000)
+        stack = clean(payload.get("stack"), 16000)
+        version = clean(payload.get("version"), 32)
+        platform = clean(payload.get("platform"), 32)
+        try:
+            version_code = int(payload.get("version_code") or 0)
+        except (TypeError, ValueError):
+            version_code = 0
+        ip = self.client_address[0] if self.client_address else ""
+
+        with _write_lock, db() as conn:
+            conn.execute(
+                "INSERT INTO client_logs (created_at, device_id, version, version_code, platform, kind, message, stack, ip) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (iso_now(), device, version, version_code, platform, kind, message, stack, ip),
+            )
+            conn.execute("DELETE FROM client_logs WHERE id < (SELECT MAX(id) - 5000 FROM client_logs)")
+            conn.commit()
+        self._json(200, {"ok": True})
 
     def _profile(self, payload: dict):
         player = auth_player(self)
