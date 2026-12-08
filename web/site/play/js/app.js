@@ -669,20 +669,35 @@
   }
 
   function onAuxMouseDown(e) {
-    if (e.button !== 3 && e.button !== 4) return;
+    if (e.button !== 2 && e.button !== 3 && e.button !== 4) return;
     if (!els.modal.hidden) return;
     e.preventDefault();
     e.stopPropagation();
+    if (e.button === 2) {
+      var pieceEl = e.target.closest && e.target.closest('[data-piece]');
+      if (pieceEl && !pieceEl.closest('.modal')) {
+        var p = findPiece(pieceEl.dataset.piece);
+        if (p) state.selected = p.id;
+      }
+      if (!state.drag && !findPiece(state.selected)) return;
+      applyTransform('flipH');
+      return;
+    }
     if (!state.drag && !findPiece(state.selected)) return;
     applyTransform(e.button === 3 ? 'flipH' : 'flipV');
   }
 
+  function onContextMenu(e) {
+    if (!els.modal.hidden || isTypingTarget(e.target)) return;
+    e.preventDefault();
+  }
+
   function onAuxClick(e) {
-    if (e.button === 3 || e.button === 4) e.preventDefault();
+    if (e.button === 2 || e.button === 3 || e.button === 4) e.preventDefault();
   }
 
   function onAuxMouseUp(e) {
-    if (e.button === 3 || e.button === 4) { e.preventDefault(); e.stopPropagation(); }
+    if (e.button === 2 || e.button === 3 || e.button === 4) { e.preventDefault(); e.stopPropagation(); }
   }
 
   /* ---------------- события указателя ---------------- */
@@ -2014,6 +2029,7 @@
     window.addEventListener('wheel', onGameWheel, { passive: false });
     window.addEventListener('mousedown', onAuxMouseDown, true);
     window.addEventListener('auxclick', onAuxClick, true);
+    window.addEventListener('contextmenu', onContextMenu, true);
     window.addEventListener('mouseup', onAuxMouseUp, true);
 
     $('targetBtn').addEventListener('click', openDateSheet);
