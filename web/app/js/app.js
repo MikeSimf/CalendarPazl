@@ -659,7 +659,7 @@
     var now = Date.now();
     if (now - lastWheelAt < 110) return;
     lastWheelAt = now;
-    applyTransform(e.deltaY < 0 ? 'cw' : 'ccw');
+    applyTransform(e.deltaY > 0 ? 'cw' : 'ccw');
   }
 
   function onAuxMouseDown(e) {
