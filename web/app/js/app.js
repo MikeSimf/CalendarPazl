@@ -775,7 +775,7 @@
 
     var note = isRatingTarget()
       ? 'Подсказка стоит <b>100 очков рейтинга</b>. Сейчас за день: ' + Math.max(0, 1000 - 100 * state.hints) + ' из 1000.'
-      : 'Свободная комбинация: подсказка не влияет на рейтинг.';
+      : 'Этот месяц не участвует в рейтинге: подсказка не влияет на результат.';
     if (!available) note = 'Все детали уже подсказаны и закреплены.';
 
     var html = '' +
@@ -815,7 +815,7 @@
       clearTimeout(guard);
       state.solving = false;
       state.hinting = false;
-      if (!map) { toast('Не удалось найти решение для этой комбинации', true); return; }
+      if (!map) { toast('Не удалось найти решение для этой даты', true); return; }
       if (isAtSolution(p, map)) {
         p.locked = true;
         renderAll();
@@ -958,9 +958,7 @@
 
     if (!isRatingTarget()) {
       if (local) { local.pending = false; saveLocalSolved(); }
-      setWinStatus(t.dateISO
-        ? 'Этот месяц не участвует в рейтинге — результат сохранён на устройстве'
-        : 'Свободная комбинация — результат сохранён на устройстве', 'ok');
+      setWinStatus('Этот месяц не участвует в рейтинге — результат сохранён на устройстве', 'ok');
       renderAll();
       return;
     }
@@ -1076,6 +1074,7 @@
     var offset = (first.getDay() + 6) % 7;
     var dim = new Date(sy, sm + 1, 0).getDate();
     var today = todayISO();
+    var nowYear = mskNow().getFullYear();
     var cal = '';
     var i;
 
@@ -1097,25 +1096,27 @@
         (mark ? '<i class="sc">' + mark + '</i>' : '') + '</button>';
     }
 
-    var dayOpts = '', monOpts = '', wdOpts = '';
-    for (i = 1; i <= 31; i++) {
-      dayOpts += '<option value="' + i + '"' + (i === state.target.day ? ' selected' : '') + '>' + i + '</option>';
-    }
+    var monOpts = '';
     for (i = 0; i < 12; i++) {
-      monOpts += '<option value="' + i + '"' + (i === state.target.month ? ' selected' : '') + '>' + MONTHS_NOM[i] + '</option>';
+      monOpts += '<option value="' + i + '"' + (i === sm ? ' selected' : '') + '>' + MONTHS_NOM[i] + '</option>';
     }
-    for (i = 0; i < 7; i++) {
-      wdOpts += '<option value="' + i + '"' + (i === state.target.weekday ? ' selected' : '') + '>' + WEEKDAYS_FULL[i] + '</option>';
+    var yearOpts = '';
+    var yFrom = nowYear - 80;
+    var yTo = nowYear + 30;
+    if (sy < yFrom) yFrom = sy;
+    if (sy > yTo) yTo = sy;
+    for (i = yFrom; i <= yTo; i++) {
+      yearOpts += '<option value="' + i + '"' + (i === sy ? ' selected' : '') + '>' + i + '</option>';
     }
 
     var html = '' +
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Целевая дата</h2>' +
-      '<p class="sub">Выберите день месяца или соберите любую комбинацию числа, месяца и дня недели.</p>' +
-      '<div class="sheet-grid"><div>' +
+      '<p class="sub">Выберите день в календаре. Месяц и год можно менять стрелками или списками.</p>' +
       '<div class="cal-head">' +
       '<button class="cal-arrow" data-sheet-nav="-1" aria-label="Предыдущий месяц">‹</button>' +
-      '<span class="cal-month">' + MONTHS_NOM[sm] + ' ' + sy + '</span>' +
+      '<select class="cal-select" id="monthSelect" aria-label="Месяц">' + monOpts + '</select>' +
+      '<select class="cal-select cal-year" id="yearSelect" aria-label="Год">' + yearOpts + '</select>' +
       '<button class="cal-arrow" data-sheet-nav="1" aria-label="Следующий месяц">›</button>' +
       '<button class="btn ghost" id="todayBtn" style="height:28px;padding:0 10px;font-size:10px">Сегодня</button>' +
       '</div>' +
@@ -1124,33 +1125,23 @@
       '</div>' +
       '<div class="cal-week"><span>Пн</span><span>Вт</span><span>Ср</span><span>Чт</span><span>Пт</span><span>Сб</span><span>Вс</span></div>' +
       '<div class="cal-grid">' + cal + '</div>' +
-      '<div class="cal-legend"><span><i></i>собрано</span><span>число под датой — результат дня</span></div>' +
-      '</div><div class="free-box">' +
-      '<h3>Любая комбинация</h3>' +
-      '<p class="free-note">Можно собрать даже несуществующую дату, например 31 февраля. Такая комбинация не участвует в рейтинге.</p>' +
-      '<div class="three">' +
-      '<div class="field"><label>Число</label><select id="freeDay">' + dayOpts + '</select></div>' +
-      '<div class="field"><label>Месяц</label><select id="freeMonth">' + monOpts + '</select></div>' +
-      '<div class="field"><label>День</label><select id="freeWeekday">' + wdOpts + '</select></div>' +
-      '</div>' +
-      '<button class="btn primary wide" id="freeApply">Собрать эту комбинацию</button>' +
-      '<p class="free-note">Свободная комбинация сохраняется на устройстве и не участвует в рейтинге.</p>' +
-      '</div></div>';
+      '<div class="cal-legend"><span><i></i>собрано</span><span>число под датой — результат дня</span></div>';
     openModal(html, 'date-modal');
 
+    var monthSelect = document.getElementById('monthSelect');
+    if (monthSelect) monthSelect.onchange = function () {
+      state.sheetMonth = parseInt(monthSelect.value, 10);
+      renderDateSheet();
+    };
+    var yearSelect = document.getElementById('yearSelect');
+    if (yearSelect) yearSelect.onchange = function () {
+      state.sheetYear = parseInt(yearSelect.value, 10);
+      renderDateSheet();
+    };
     var todayBtn = document.getElementById('todayBtn');
     if (todayBtn) todayBtn.onclick = function () {
       setTarget(targetFromDate(mskNow()));
       closeModal();
-    };
-    var apply = document.getElementById('freeApply');
-    if (apply) apply.onclick = function () {
-      var day = +document.getElementById('freeDay').value;
-      var month = +document.getElementById('freeMonth').value;
-      var weekday = +document.getElementById('freeWeekday').value;
-      setTarget({ day: day, month: month, weekday: weekday, dateISO: null, real: false });
-      closeModal();
-      toast('Свободная комбинация · без рейтинга');
     };
   }
 
@@ -1217,7 +1208,7 @@
       '<h2>Как играть</h2>' +
       '<p class="sub">Вечный календарь: восемь деталей и поле 5×10.</p>' +
       '<div class="rules-list">' +
-      rule(1, 'Выберите дату', 'Число, месяц и день недели остаются открытыми. Их клетки подсвечены на поле.') +
+      rule(1, 'Выберите дату', 'Откройте календарь и выберите день. Месяц и год переключаются стрелками или списками. Клетки даты подсвечены на поле.') +
       rule(2, 'Закройте всё остальное', 'Восемь деталей должны закрыть все 47 оставшихся клеток — без пересечений и выходов за границы.') +
       rule(3, 'Двигайте, вращайте, переворачивайте', 'Тяните деталь из лотка на поле. Кнопки слева поворачивают на ±90° и переворачивают выбранную деталь. Это удобно делать второй рукой, пока первая держит деталь.') +
       rule(4, 'Красное — это ошибка', 'Деталь можно поставить даже с пересечением: конфликтующие клетки подсветятся красной штриховкой. Победа засчитывается, только когда конфликтов нет.') +
@@ -1264,7 +1255,7 @@
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Календарь-пазл</h2>' +
       '<p class="sub">Головоломка на каждый день. Восемь фигур, поле с числами, месяцами и днями недели.</p>' +
-      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.5') + '. Сервер: pazl.imikea.ru.</span></div>' +
+      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.6') + '. Сервер: pazl.imikea.ru.</span></div>' +
       '<div class="modal-actions"><button class="btn primary" data-close>Закрыть</button></div>';
     openModal(html, 'about-modal');
   }
@@ -1973,9 +1964,6 @@
         state: state,
         cells: function (id) { var p = findPiece(id); return p ? pieceCells(p) : null; },
         setTargetISO: function (iso) { setTarget(targetFromISO(iso)); },
-        setTargetCombo: function (day, month, weekday) {
-          setTarget({ day: day, month: month, weekday: weekday, dateISO: null, real: false });
-        },
         solveAll: function (showWin) {
           return ensureSolution().then(function (map) {
             if (!map) return false;

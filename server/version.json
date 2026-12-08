@@ -1,9 +1,9 @@
 {
-  "version": "1.0.5",
-  "versionCode": 6,
-  "size": 327341,
-  "sha256": "4d7fb1a2737b9decb36f61a893e23a9146b8bfab1a1e75a9bbe627bee1e1f851",
-  "url": "https://pazl.imikea.ru/pazl.apk?v=1.0.5",
+  "version": "1.0.6",
+  "versionCode": 7,
+  "size": 327106,
+  "sha256": "951c34a306c6439820f4fda4eb77df61c593ad42ea4c23b918d7e9175c3253ff",
+  "url": "https://pazl.imikea.ru/pazl.apk?v=1.0.6",
   "updated": "2026-12-08",
-  "notes": "Сброс кэша WebView, надёжное обновление внутри приложения: прогресс, фон и установка."
+  "notes": "Дата выбирается только из календаря; быстрый выбор месяца и года. Рейтинг сохранён."
 }
