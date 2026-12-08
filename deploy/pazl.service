@@ -1,0 +1,23 @@
+[Unit]
+Description=Calendar Pazl API
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/pazl
+Environment=PAZL_DB=/var/lib/pazl/pazl.sqlite
+Environment=PAZL_PORT=8095
+Environment=PAZL_HOST=127.0.0.1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/pazl/app.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
