@@ -626,10 +626,64 @@
     if (p.placed) checkWin();
   }
 
+  /* ---------------- клавиатура и мышь на вебе ---------------- */
+  function isTypingTarget(el) {
+    if (!el) return false;
+    var tag = (el.tagName || '').toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  }
+
+  function onHotkey(e) {
+    if (!els.modal.hidden || isTypingTarget(e.target)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var kind = null;
+    if (e.code === 'KeyF') kind = 'flipH';
+    else if (e.code === 'KeyG') kind = 'flipV';
+    else if (e.code === 'KeyR') kind = 'cw';
+    else if (e.code === 'KeyT') kind = 'ccw';
+    if (!kind) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    if (!state.drag && !findPiece(state.selected)) return;
+    applyTransform(kind);
+  }
+
+  var lastWheelAt = 0;
+  function onGameWheel(e) {
+    if (!els.modal.hidden || isTypingTarget(e.target)) return;
+    if (e.ctrlKey || e.metaKey) return;
+    if (!state.drag && !findPiece(state.selected)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var now = Date.now();
+    if (now - lastWheelAt < 110) return;
+    lastWheelAt = now;
+    applyTransform(e.deltaY < 0 ? 'cw' : 'ccw');
+  }
+
+  function onAuxMouseDown(e) {
+    if (e.button !== 3 && e.button !== 4) return;
+    if (!els.modal.hidden) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!state.drag && !findPiece(state.selected)) return;
+    applyTransform(e.button === 3 ? 'flipH' : 'flipV');
+  }
+
+  function onAuxClick(e) {
+    if (e.button === 3 || e.button === 4) e.preventDefault();
+  }
+
+  function onAuxMouseUp(e) {
+    if (e.button === 3 || e.button === 4) { e.preventDefault(); e.stopPropagation(); }
+  }
+
   /* ---------------- события указателя ---------------- */
   function startPress(e, el) {
     var p = findPiece(el.dataset.piece);
     if (!p) return;
+    state.selected = p.id;
     var source = el.querySelector ? el.querySelector('.mini') : null;
     var rect = (source || el).getBoundingClientRect();
     press = {
@@ -646,6 +700,7 @@
     if (e.button !== undefined && e.button !== 0) return;
     if (state.drag) return;
     if (!els.modal.hidden || !els.busy.hidden) return;
+    try { document.body.focus({ preventScroll: true }); } catch (err) { try { document.body.focus(); } catch (e2) {} }
     var pieceEl = e.target.closest && e.target.closest('[data-piece]');
     if (pieceEl && !pieceEl.closest('.modal')) {
       var piece = findPiece(pieceEl.dataset.piece);
@@ -1337,7 +1392,7 @@
       '<button class="menu-item" data-menu="rating"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Рейтинг игроков<i class="chev"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></i></button>' +
       download +
       (updateMenuLabel() ? '<button class="menu-item" data-menu="update"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>' + escapeAttr(updateMenuLabel()) + '<i class="chev"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></i></button>' : '') +
-      '<button class="menu-item" data-menu="checkupdate"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v6h-6"/></svg>Проверить обновление</button>' +
+      (API.isNative ? '<button class="menu-item" data-menu="checkupdate"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v6h-6"/></svg>Проверить обновление</button>' : '') +
       '<button class="menu-item" data-menu="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg>О приложении</button>' +
       '</div>' +
       '<p class="free-note" style="margin-top:14px">Календарь-пазл · ' + (API.isNative ? 'Android ' + (API.appVersion || '') : 'веб-версия') + '</p>';
@@ -1948,6 +2003,12 @@
     bindPress($('flipH'), function () { applyTransform('flipH'); });
     bindPress($('flipV'), function () { applyTransform('flipV'); });
     bindPress($('hintBtn'), openHintPicker);
+
+    window.addEventListener('keydown', onHotkey);
+    window.addEventListener('wheel', onGameWheel, { passive: false });
+    window.addEventListener('mousedown', onAuxMouseDown, true);
+    window.addEventListener('auxclick', onAuxClick, true);
+    window.addEventListener('mouseup', onAuxMouseUp, true);
 
     $('targetBtn').addEventListener('click', openDateSheet);
     $('profileBtn').addEventListener('click', openProfile);

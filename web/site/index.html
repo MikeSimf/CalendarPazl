@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Календарь-пазл — головоломка на каждый день</title>
-<meta name="description" content="Android-головоломка «Календарь-пазл»: восемь деталей, поле с числами, месяцами и днями недели. Соберите выбранную дату, получайте рейтинг за каждый день месяца.">
+<meta name="description" content="«Календарь-пазл» — головоломка в браузере и на Android: восемь деталей, поле с числами, месяцами и днями недели. Соберите выбранную дату и получайте рейтинг за каждый день месяца.">
 <meta property="og:title" content="Календарь-пазл">
-<meta property="og:description" content="Восемь деталей, поле-календарь и любая дата. Скачайте приложение для Android.">
+<meta property="og:description" content="Восемь деталей, поле-календарь и любая дата. Играйте в браузере или скачайте приложение для Android.">
 <meta property="og:image" content="https://pazl.imikea.ru/assets/hero.png">
 <meta property="og:url" content="https://pazl.imikea.ru/">
 <meta name="theme-color" content="#0a0f1a">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1420'/%3E%3Crect x='12' y='14' width='40' height='36' rx='8' fill='%23f8f3e7'/%3E%3Crect x='19' y='27' width='8' height='8' rx='2' fill='%23e2584c'/%3E%3Crect x='30' y='27' width='8' height='8' rx='2' fill='%233f7fdc'/%3E%3Crect x='41' y='27' width='8' height='8' rx='2' fill='%23f0c24a'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="fonts.css">
 <link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="play.css">
 </head>
 <body>
 <header class="site-head">
@@ -22,6 +23,7 @@
       <span>Календарь-пазл</span>
     </a>
     <nav class="site-nav">
+      <a href="#play">Играть</a>
       <a href="/rules">Правила</a>
       <a href="/rating">Рейтинг</a>
     </nav>
@@ -41,6 +43,10 @@
             <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v3h16v-3"/></svg>
             Скачать для Android
           </a>
+          <a class="btn btn-lg" href="#play">
+            <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+            Играть в браузере
+          </a>
           <a class="btn btn-lg" href="/rating">Смотреть рейтинг</a>
         </div>
         <div class="hero-meta">Android 6.0+ · <b id="apkSize">322 КБ</b> · бесплатно, без рекламы</div>
@@ -49,6 +55,28 @@
         <div class="phone"><div class="phone-screen"><img src="/assets/hero.png" alt="Экран приложения «Календарь-пазл»" width="1600" height="900"></div></div>
         <div class="float-card"><span class="dot">25</span><div><b>25 декабря · пятница</b><span>цель открыта, остальное закрыто</span></div></div>
       </div>
+    </div>
+  </section>
+
+  <section id="play" class="webgame">
+    <div class="wrap">
+      <div class="game-shell">
+        <div class="game-shell-head">
+          <div class="game-live"><span class="game-dot"></span>Веб-версия</div>
+          <div class="game-hints">
+            <span class="desktop-hint"><kbd>F</kbd>/<kbd>G</kbd> флип</span>
+            <span class="desktop-hint"><kbd>R</kbd>/<kbd>T</kbd> поворот</span>
+            <span class="desktop-hint">колесо — поворот</span>
+            <span class="desktop-hint">боковые кнопки — флип</span>
+            <span class="touch-hint">Детали перетаскиваются пальцем</span>
+          </div>
+        </div>
+        <div class="game-frame-wrap">
+          <iframe class="game-frame" src="/play/?v=1.0.9" title="Календарь-пазл — веб-версия" loading="eager"></iframe>
+          <div class="game-rotate"><b>Поверните телефон горизонтально</b><span>Игра занимает всю ширину и рассчитана на альбомную ориентацию.</span></div>
+        </div>
+      </div>
+      <p class="webgame-note">Игра работает прямо в браузере: те же детали, даты, подсказки и рейтинг, что в Android-приложении.</p>
     </div>
   </section>
 
@@ -156,6 +184,7 @@
   <div class="wrap">
     <p>© 2026 Календарь-пазл · pazl.imikea.ru</p>
     <div class="links">
+      <a href="#play">Играть</a>
       <a href="/rules">Правила</a>
       <a href="/rating">Рейтинг</a>
     </div>

@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b101b">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Календарь-пазл</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f1420'/%3E%3Crect x='12' y='14' width='40' height='36' rx='8' fill='%23f8f3e7'/%3E%3Crect x='19' y='27' width='8' height='8' rx='2' fill='%23e2584c'/%3E%3Crect x='30' y='27' width='8' height='8' rx='2' fill='%233f7fdc'/%3E%3Crect x='41' y='27' width='8' height='8' rx='2' fill='%23f0c24a'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body tabindex="-1">
+<div id="app">
+  <header class="hud">
+    <div class="brand" aria-hidden="true">
+      <span class="brand-mark">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="4"/><path d="M3 9h18M8 2v4M16 2v4"/><rect class="bm-a" x="7" y="12" width="4" height="4" rx="1"/><rect class="bm-b" x="13" y="12" width="4" height="4" rx="1"/></svg>
+      </span>
+      <span class="brand-name">Календарь-пазл</span>
+    </div>
+
+    <button class="target-chip" id="targetBtn" aria-label="Выбрать целевую дату">
+      <span class="target-day" id="targetDay">8</span>
+      <span class="target-meta"><span id="targetMonth">ДЕК</span><span class="sep"></span><span id="targetWeekday">Вт</span></span>
+      <span class="target-solved" id="targetSolved" hidden><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>
+      <svg class="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+    </button>
+
+    <div class="hud-right">
+      <div class="day-score" id="dayScoreChip" title="Сколько даст этот день: 1000 минус 100 за каждую подсказку">
+        <b id="dayScoreValue">1000</b>
+        <span id="dayScoreLabel">за день</span>
+      </div>
+      <button class="rating-chip" id="ratingChip" aria-label="Рейтинг игроков">
+        <svg class="star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>
+        <b id="ratingValue">—</b>
+        <span class="rating-label">рейтинг</span>
+      </button>
+      <button class="avatar-btn" id="profileBtn" aria-label="Профиль">
+        <span id="avatarLetter">P</span>
+        <i class="online-dot" id="onlineDot"></i>
+      </button>
+      <button class="icon-btn" id="menuBtn" aria-label="Меню">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="updateBar" class="update-bar" hidden>
+    <span class="up-dot" id="updateDot"></span>
+    <span id="updateText">Новая версия <b id="updateVersion"></b></span>
+    <span id="updatePercent" class="up-percent"></span>
+    <span id="updateProgressWrap" class="up-progress"><i id="updateProgress"></i></span>
+    <button id="updateInstall" class="up-btn">Обновить</button>
+    <button id="updateDismiss" class="up-close" aria-label="Скрыть">×</button>
+  </div>
+
+  <main class="stage">
+    <aside class="toolrail" aria-label="Управление деталью">
+      <button class="tool" id="rotCcw" aria-label="Повернуть против часовой стрелки">
+        <svg viewBox="0 0 24 24"><path d="M5 8V3m0 5h5"/><path d="M5.4 8.6A8 8 0 1 1 4 14"/></svg>
+        <span>−90°</span>
+      </button>
+      <button class="tool" id="rotCw" aria-label="Повернуть по часовой стрелке">
+        <svg viewBox="0 0 24 24"><path d="M19 8V3m0 5h-5"/><path d="M18.6 8.6A8 8 0 1 0 20 14"/></svg>
+        <span>+90°</span>
+      </button>
+      <button class="tool" id="flipH" aria-label="Перевернуть по горизонтали">
+        <svg viewBox="0 0 24 24"><path d="M12 3v18" stroke-dasharray="2 3"/><path d="M9 7 4 12l5 5z"/><path d="M15 7l5 5-5 5z"/></svg>
+        <span>флип ↔</span>
+      </button>
+      <button class="tool" id="flipV" aria-label="Перевернуть по вертикали">
+        <svg viewBox="0 0 24 24"><path d="M3 12h18" stroke-dasharray="2 3"/><path d="M7 9l5-5 5 5z"/><path d="M7 15l5 5 5-5z"/></svg>
+        <span>флип ↕</span>
+      </button>
+      <button class="tool tool-hint" id="hintBtn" aria-label="Подсказка: поставить выбранную деталь на место">
+        <svg viewBox="0 0 24 24"><path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.1V17h5v-1.1c0-.8.4-1.6 1.1-2.1A6 6 0 0 0 12 3z"/></svg>
+        <span>совет</span>
+        <i class="hint-badge" id="hintBadge" hidden></i>
+      </button>
+    </aside>
+
+    <section class="boardwrap">
+      <div class="board" id="board" aria-label="Игровое поле">
+        <div class="cells" id="cells"></div>
+        <div class="placed" id="placed"></div>
+        <div class="ghosts" id="ghosts"></div>
+      </div>
+      <div class="statusline" id="statusline">
+        <div class="progress"><i id="progressBar"></i></div>
+        <span id="statusText">Закрыто 0 из 47</span>
+        <span id="conflictText" class="conflicts" hidden></span>
+      </div>
+    </section>
+
+    <aside class="tray" aria-label="Детали">
+      <div class="tray-head">
+        <span>Детали</span>
+        <span class="tray-count" id="trayCount">8</span>
+      </div>
+      <div class="tray-grid" id="trayGrid"></div>
+      <div class="tray-foot">
+        <button id="resetBtn" class="ghost-btn">Сбросить поле</button>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div id="dragLayer" class="drag-layer"></div>
+<div id="confetti" class="confetti" aria-hidden="true"></div>
+<div id="rotateHint" class="rotate-hint"><div><div class="phone"></div><h2>Поверните телефон</h2><p>Игра задумана в альбомной ориентации: так поле и все восемь деталей помещаются на экране.</p><button class="btn ghost" id="rotateDismiss">Продолжить всё равно</button></div></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<div id="busy" class="busy" hidden>
+  <div class="busy-card"><span class="spinner"></span><span id="busyText">Считаю решение…</span></div>
+</div>
+<div id="modal" class="modal" hidden>
+  <div class="modal-backdrop" data-close="1"></div>
+  <div class="modal-card" id="modalCard" role="dialog" aria-modal="true"></div>
+</div>
+
+<script src="js/pieces.js"></script>
+<script src="js/solver.js"></script>
+<script src="js/api.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
