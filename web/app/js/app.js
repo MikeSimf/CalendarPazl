@@ -1264,7 +1264,7 @@
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Календарь-пазл</h2>' +
       '<p class="sub">Головоломка на каждый день. Восемь фигур, поле с числами, месяцами и днями недели.</p>' +
-      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.4') + '. Сервер: pazl.imikea.ru.</span></div>' +
+      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.5') + '. Сервер: pazl.imikea.ru.</span></div>' +
       '<div class="modal-actions"><button class="btn primary" data-close>Закрыть</button></div>';
     openModal(html, 'about-modal');
   }

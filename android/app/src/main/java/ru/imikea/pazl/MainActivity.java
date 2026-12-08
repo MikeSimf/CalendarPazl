@@ -112,7 +112,7 @@ public class MainActivity extends Activity {
         s.setDisplayZoomControls(false);
         s.setTextZoom(100);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             s.setSafeBrowsingEnabled(false);
         }
@@ -163,7 +163,8 @@ public class MainActivity extends Activity {
         });
 
         setContentView(web);
-        web.loadUrl("file:///android_asset/www/index.html?native=1");
+        web.clearCache(true);
+        web.loadUrl("file:///android_asset/www/index.html?native=1&v=" + BuildConfig.VERSION_CODE);
         resumeUpdatePolling();
     }
 
