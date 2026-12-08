@@ -761,6 +761,7 @@
   }
 
   function onPointerUp(e) {
+    if (e.type === 'pointerup' && e.button !== undefined && e.button !== 0) return;
     if (state.drag) {
       if (e.pointerId !== undefined && e.pointerId !== state.drag.pointerId) return;
       endDrag();
