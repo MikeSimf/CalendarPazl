@@ -416,6 +416,7 @@ public class MainActivity extends Activity {
                         .putInt("progress", 0)
                         .putInt("version_code", versionCode)
                         .putString("version_name", versionName == null ? "" : versionName)
+                        .putString("url", url)
                         .remove("uri").remove("error").apply();
                     Intent service = new Intent(MainActivity.this, UpdateService.class);
                     service.setAction(UpdateService.ACTION_START);
@@ -496,7 +497,14 @@ public class MainActivity extends Activity {
             SharedPreferences p = updatePrefs();
             updateVersionCode = p.getInt("version_code", 0);
             updateVersionName = p.getString("version_name", "");
-            if ("downloading".equals(p.getString("status", "idle"))) startUpdatePolling();
+            if ("downloading".equals(p.getString("status", "idle"))) {
+                String url = p.getString("url", "");
+                if (!UpdateService.isRunning() && url.startsWith("https://")) {
+                    startUpdateDownload(url, updateVersionCode, updateVersionName);
+                } else {
+                    startUpdatePolling();
+                }
+            }
         } catch (Throwable ignored) {}
     }
 

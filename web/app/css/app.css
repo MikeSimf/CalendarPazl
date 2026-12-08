@@ -504,3 +504,5 @@ select:focus,input:focus{border-color:#4b6390}
 .rating-month-note.on{color:#7ad9b1}
 .rating-month-note.off{color:#d9a35f}
 .cal-day.pending .sc{color:#f2c14e}
+
+@media (max-width:800px){.update-bar{left:46%}}

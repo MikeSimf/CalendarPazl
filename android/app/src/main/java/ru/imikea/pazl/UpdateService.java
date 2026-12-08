@@ -32,6 +32,9 @@ public class UpdateService extends Service {
 
     private volatile boolean stopped = false;
     private Thread worker;
+    private static volatile boolean running = false;
+
+    public static boolean isRunning() { return running; }
 
     static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -70,6 +73,7 @@ public class UpdateService extends Service {
             .remove("uri")
             .apply();
 
+        running = true;
         startForeground(NOTIFICATION_ID, notification("Загрузка обновления", 0, true));
         stopped = false;
         worker = new Thread(new Runnable() {
@@ -175,6 +179,7 @@ public class UpdateService extends Service {
 
     @Override public void onDestroy() {
         stopped = true;
+        running = false;
         super.onDestroy();
     }
 
