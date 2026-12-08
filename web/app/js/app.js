@@ -668,28 +668,37 @@
     applyTransform(e.deltaY > 0 ? 'cw' : 'ccw');
   }
 
+  var lastRightFlipAt = 0;
+
+  function rightFlip(e) {
+    if (!els.modal.hidden || isTypingTarget(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var now = Date.now();
+    if (now - lastRightFlipAt < 450) return;
+    lastRightFlipAt = now;
+    var pieceEl = e.target && e.target.closest && e.target.closest('[data-piece]');
+    if (pieceEl && !pieceEl.closest('.modal')) {
+      var p = findPiece(pieceEl.dataset.piece);
+      if (p) state.selected = p.id;
+    }
+    if (!state.drag && !findPiece(state.selected)) return;
+    applyTransform('flipH');
+  }
+
   function onAuxMouseDown(e) {
-    if (e.button !== 2 && e.button !== 3 && e.button !== 4) return;
+    if (e.button === 2) { rightFlip(e); return; }
+    if (e.button !== 3 && e.button !== 4) return;
     if (!els.modal.hidden) return;
     e.preventDefault();
     e.stopPropagation();
-    if (e.button === 2) {
-      var pieceEl = e.target.closest && e.target.closest('[data-piece]');
-      if (pieceEl && !pieceEl.closest('.modal')) {
-        var p = findPiece(pieceEl.dataset.piece);
-        if (p) state.selected = p.id;
-      }
-      if (!state.drag && !findPiece(state.selected)) return;
-      applyTransform('flipH');
-      return;
-    }
     if (!state.drag && !findPiece(state.selected)) return;
     applyTransform(e.button === 3 ? 'flipH' : 'flipV');
   }
 
   function onContextMenu(e) {
     if (!els.modal.hidden || isTypingTarget(e.target)) return;
-    e.preventDefault();
+    rightFlip(e);
   }
 
   function onAuxClick(e) {
