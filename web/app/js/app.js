@@ -59,7 +59,7 @@
     monthDays: {},
     layout: { cell: 56, gap: 4, pad: 6, pitch: 60, w: 0, h: 0 },
     startedAt: Date.now(),
-    zCounter: 0,
+    layerOrder: [],
     localSolved: {},
     localHints: {},
     sheetYear: 0,
@@ -318,6 +318,37 @@
     return el;
   }
 
+  function normalizeLayers() {
+    var seen = {};
+    state.layerOrder = state.layerOrder.filter(function (id) {
+      if (seen[id]) return false;
+      seen[id] = true;
+      var p = findPiece(id);
+      return !!(p && p.placed);
+    });
+    state.layerOrder.forEach(function (id, i) {
+      var p = findPiece(id);
+      if (p) p.z = i + 1;
+    });
+    state.pieces.forEach(function (p) {
+      if (!p.placed) p.z = 0;
+    });
+  }
+
+  function bringToFront(p) {
+    if (!p) return;
+    state.layerOrder = state.layerOrder.filter(function (id) { return id !== p.id; });
+    state.layerOrder.push(p.id);
+    normalizeLayers();
+  }
+
+  function removeFromLayers(p) {
+    if (!p) return;
+    state.layerOrder = state.layerOrder.filter(function (id) { return id !== p.id; });
+    p.z = 0;
+    normalizeLayers();
+  }
+
   function renderPlaced() {
     var L = state.layout;
     var st = computeStatus();
@@ -476,6 +507,7 @@
     var prev = p.placed;
     state.selected = p.id;
     p.placed = null;
+    removeFromLayers(p);
     var el = createPieceEl(p, L.cell, L.gap);
     els.dragLayer.appendChild(el);
     var fw = parseFloat(el.style.width);
@@ -559,11 +591,11 @@
     state.drag = null;
     if (anchor) {
       d.piece.placed = { r: anchor.r, c: anchor.c };
-      d.piece.z = ++state.zCounter;
+      bringToFront(d.piece);
       haptic('light');
     } else {
       d.piece.placed = null;
-      d.piece.z = 0;
+      removeFromLayers(d.piece);
       if (d.prev) toast('Деталь вернулась в лоток');
     }
     renderAll();
@@ -935,7 +967,7 @@
         for (var i = 0; i < cells.length; i++) {
           if (tset[cells[i][0] + ',' + cells[i][1]]) {
             o.placed = null;
-            o.z = 0;
+            removeFromLayers(o);
             removed.push(o.def.name);
             break;
           }
@@ -946,7 +978,7 @@
       p.flipped = t.flipped;
       p.placed = { r: t.r, c: t.c };
       p.locked = true;
-      p.z = ++state.zCounter;
+      bringToFront(p);
       state.hints++;
       setHintCount(state.target, state.hints);
       state.selected = p.id;
@@ -988,7 +1020,7 @@
     if (p.locked) { toast('Деталь закреплена подсказкой'); return; }
     if (!p.placed) { selectPiece(p.id); return; }
     p.placed = null;
-    p.z = 0;
+    removeFromLayers(p);
     state.selected = p.id;
     haptic('light');
     renderAll();
@@ -1445,7 +1477,7 @@
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Календарь-пазл</h2>' +
       '<p class="sub">Головоломка на каждый день. Восемь фигур, поле с числами, месяцами и днями недели.</p>' +
-      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.9') + '. Сервер: pazl.imikea.ru.</span></div>' +
+      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.10') + '. Сервер: pazl.imikea.ru.</span></div>' +
       '<div class="modal-actions"><button class="btn primary" data-close>Закрыть</button></div>';
     openModal(html, 'about-modal');
   }
@@ -1859,15 +1891,21 @@
   }
 
   function applyPlacements(map) {
-    state.pieces.forEach(function (p) {
+    state.layerOrder = [];
+    var ordered = state.pieces.slice().sort(function (a, b) {
+      var ta = map[a.id], tb = map[b.id];
+      return (ta ? ta.r * 100 + ta.c : 99999) - (tb ? tb.r * 100 + tb.c : 99999);
+    });
+    ordered.forEach(function (p) {
       var t = map[p.id];
-      if (!t) { p.placed = null; return; }
+      if (!t) { p.placed = null; p.z = 0; return; }
       p.rot = t.rot;
       p.flipped = !!t.flipped;
       p.placed = { r: t.r, c: t.c };
       p.locked = true;
-      p.z = ++state.zCounter;
+      bringToFront(p);
     });
+    normalizeLayers();
     state.selected = null;
     state.solved = true;
     state.viewOnly = true;
@@ -1919,6 +1957,7 @@
       p.locked = false;
       p.z = 0;
     });
+    state.layerOrder = [];
     state.selected = null;
     state.solved = false;
     state.viewOnly = false;
