@@ -27,6 +27,10 @@
     onSolveRejected: null
   };
 
+  var earlyMe = null;
+  try { earlyMe = JSON.parse(global.localStorage.getItem(KEY_ME) || 'null'); } catch (e) {}
+  if (earlyMe) API.me = earlyMe;
+
   function read(key, fallback) {
     try {
       var raw = global.localStorage.getItem(key);

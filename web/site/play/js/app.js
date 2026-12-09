@@ -1477,7 +1477,7 @@
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Календарь-пазл</h2>' +
       '<p class="sub">Головоломка на каждый день. Восемь фигур, поле с числами, месяцами и днями недели.</p>' +
-      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.10') + '. Сервер: pazl.imikea.ru.</span></div>' +
+      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.11') + '. Сервер: pazl.imikea.ru.</span></div>' +
       '<div class="modal-actions"><button class="btn primary" data-close>Закрыть</button></div>';
     openModal(html, 'about-modal');
   }
@@ -1974,6 +1974,36 @@
     (me.days || []).forEach(function (d) { state.monthDays[d.date] = d; });
     if (me.player) API.player = me.player;
 
+    (me.days || []).forEach(function (d) {
+      if (!d || !d.solved || !d.date) return;
+      var date = String(d.date);
+      var parts = date.split('-');
+      if (parts.length !== 3) return;
+      var y = parseInt(parts[0], 10), m = parseInt(parts[1], 10), day = parseInt(parts[2], 10);
+      if (!y || !m || !day) return;
+      var dt = new Date(y, m - 1, day);
+      var rec = state.localSolved[date];
+      if (!rec) {
+        rec = {
+          key: date, date: date, day: day, month: m - 1,
+          weekday: (dt.getDay() + 6) % 7,
+          hints: 0, score: null, solved: true, pending: false,
+          rejected: false, synced: true,
+          rating: date.slice(0, 7) === currentMonth(),
+          at: Date.now(), seconds: 0
+        };
+        state.localSolved[date] = rec;
+      }
+      rec.solved = true;
+      rec.pending = false;
+      rec.rejected = false;
+      rec.synced = true;
+      rec.rating = date.slice(0, 7) === currentMonth();
+      if (typeof d.score === 'number') rec.score = d.score;
+      if (typeof d.hints === 'number') rec.hints = d.hints;
+      if (typeof d.seconds === 'number') rec.seconds = d.seconds;
+    });
+
     Object.keys(state.localSolved).forEach(function (key) {
       var loc = state.localSolved[key];
       if (!loc || !loc.solved || !loc.date) return;
@@ -2158,8 +2188,11 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { setTimeout(layout, 30); });
     renderAll();
 
+    var cachedMe = API.me;
+    if (cachedMe) applyMe(cachedMe);
+
     var bootRec = state.target.dateISO ? solvedRecord(state.target.dateISO) : null;
-    if (bootRec && bootRec.solved && getSavedSolution(state.target.dateISO)) {
+    if (!cachedMe && bootRec && bootRec.solved) {
       showSolvedDate(state.target.dateISO);
     }
 
