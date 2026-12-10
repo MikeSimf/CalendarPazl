@@ -646,6 +646,9 @@ class Handler(BaseHTTPRequestHandler):
         player = auth_player(self)
         login = clean_login(payload.get("login"), forbid_generated=True)
         password = check_password(payload.get("password"))
+        name = clean_name(payload.get("display_name"))
+        if not name:
+            raise ApiError(400, "bad_name", "Укажите отображаемое имя")
         with _write_lock, db() as conn:
             current = conn.execute("SELECT * FROM players WHERE id = ?", (player["id"],)).fetchone()
             if current is None:
@@ -659,8 +662,8 @@ class Handler(BaseHTTPRequestHandler):
             if conflict is not None:
                 raise ApiError(409, "login_taken", "Этот логин уже занят")
             conn.execute(
-                "UPDATE players SET code = ?, password_hash = ?, last_seen = ? WHERE id = ?",
-                (login, hash_password(password), iso_now(), player["id"]),
+                "UPDATE players SET code = ?, password_hash = ?, display_name = ?, last_seen = ? WHERE id = ?",
+                (login, hash_password(password), name, iso_now(), player["id"]),
             )
             conn.commit()
             row = conn.execute("SELECT * FROM players WHERE id = ?", (player["id"],)).fetchone()

@@ -246,11 +246,11 @@
   API.queueSolve = queueSolve;
   API.removeQueued = removeQueued;
 
-  API.registerAccount = function (login, password) {
+  API.registerAccount = function (login, password, displayName) {
     return request('/account/register', {
       method: 'POST',
       token: API.token,
-      body: { login: login, password: password }
+      body: { login: login, password: password, display_name: displayName }
     }).then(function (res) {
       API.player = res.player;
       if (API.me) {

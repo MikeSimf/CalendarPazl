@@ -1347,6 +1347,7 @@
 
   function openAuthForm(mode) {
     var isRegister = mode === 'register';
+    var current = API.player || {};
     var html = '' +
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>' + (isRegister ? 'Регистрация' : 'Вход') + '</h2>' +
@@ -1354,13 +1355,15 @@
         ? 'Логин заменит текущий playerXXX. Весь прогресс сохранится и будет привязан к новому логину.'
         : 'Введите логин и пароль. Текущий прогресс на этом устройстве будет заменён прогрессом аккаунта.') + '</p>' +
       '<div class="auth-form">' +
-      '<div class="field"><label>Логин</label><input type="text" id="authLogin" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="например, mike"></div>' +
-      '<div class="field"><label>Пароль</label><input type="password" id="authPassword" maxlength="128" autocomplete="' + (isRegister ? 'new-password' : 'current-password') + '" placeholder="любой пароль"></div>' +
+      (isRegister ? '<div class="field"><label>Отображаемое имя</label><input type="text" id="authName" maxlength="24" autocomplete="nickname" value="' + escapeAttr(current.display_name || '') + '"></div>' : '') +
+      '<div class="field"><label>Логин</label><input type="text" id="authLogin" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false"></div>' +
+      '<div class="field"><label>Пароль</label><input type="password" id="authPassword" maxlength="128" autocomplete="' + (isRegister ? 'new-password' : 'current-password') + '"></div>' +
       '<div class="auth-error" id="authError" hidden></div>' +
       '<div class="modal-actions"><button class="btn primary" id="authSubmit">' + (isRegister ? 'Создать аккаунт' : 'Войти') + '</button>' +
       '<button class="btn ghost" data-close>Отмена</button></div></div>';
     openModal(html, 'auth-modal');
     var login = document.getElementById('authLogin');
+    var nameInput = document.getElementById('authName');
     var password = document.getElementById('authPassword');
     var error = document.getElementById('authError');
     var submit = document.getElementById('authSubmit');
@@ -1373,11 +1376,13 @@
     function go() {
       var lv = login ? login.value.trim() : '';
       var pv = password ? password.value : '';
+      var nv = nameInput ? nameInput.value.trim() : '';
+      if (isRegister && (nv.length < 2 || nv.length > 24)) { fail('Введите отображаемое имя: от 2 до 24 символов'); return; }
       if (!/^[A-Za-z0-9_.-]{2,32}$/.test(lv)) { fail('Логин: 2–32 символа, латинские буквы, цифры, точка, дефис или подчёркивание'); return; }
       if (!pv) { fail('Введите пароль'); return; }
       submit.disabled = true;
       if (error) error.hidden = true;
-      var task = isRegister ? API.registerAccount(lv, pv) : API.login(lv, pv);
+      var task = isRegister ? API.registerAccount(lv, pv, nv) : API.login(lv, pv);
       task.then(function (player) {
         closeModal();
         if (isRegister) {
@@ -1616,7 +1621,7 @@
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Календарь-пазл</h2>' +
       '<p class="sub">Головоломка на каждый день. Восемь фигур, поле с числами, месяцами и днями недели.</p>' +
-      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.12') + '. Сервер: pazl.imikea.ru.</span></div>' +
+      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.13') + '. Сервер: pazl.imikea.ru.</span></div>' +
       '<div class="modal-actions"><button class="btn primary" data-close>Закрыть</button></div>';
     openModal(html, 'about-modal');
   }
