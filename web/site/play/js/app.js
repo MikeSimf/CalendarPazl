@@ -73,6 +73,14 @@
   var LOCK_SVG = '<svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
   var solutionCache = {};
   var modalResolve = null;
+  var modalAfterClose = null;
+
+  function needsName() {
+    var player = API.player || (API.me && API.me.player) || null;
+    if (!player) return false;
+    var display = String(player.display_name || '').trim();
+    return !display || /^player\d+$/i.test(display);
+  }
   var updateInfo = null;
   var updateDownload = { status: 'idle', progress: 0, uri: '', versionCode: 0, version: '', error: '' };
   var updateBarDismissed = false;
@@ -1068,13 +1076,39 @@
       '<div class="win-stat"><b id="winTotal">' + total + '</b><span>за месяц</span></div>' +
       '</div>' +
       '<div class="win-status" id="winStatus">Сохраняю результат…</div>' +
+      (needsName() ? '<div class="win-name" id="winNamePrompt"><label>Как вас показывать в рейтинге?</label>' +
+        '<div class="win-name-row"><input id="winNameInput" type="text" maxlength="24" placeholder="Ваше имя" value="' + escapeAttr((API.player && API.player.display_name) || '') + '">' +
+        '<button class="btn primary" id="winNameSave">Сохранить</button></div>' +
+        '<span>Имя можно изменить позже в профиле.</span></div>' : '') +
       '<div class="win-actions">' +
       '<button class="btn primary" id="winNext">Ещё дата</button>' +
       '<button class="btn ghost" data-close>Закрыть</button>' +
       '</div></div>';
     openModal(html, 'win-modal');
     var next = document.getElementById('winNext');
-    if (next) next.onclick = function () { closeModal(); openDateSheet(); };
+    if (next) next.onclick = function () { modalAfterClose = null; closeModal(); openDateSheet(); };
+    if (needsName()) {
+      modalAfterClose = function () { if (needsName()) openProfile({ focusName: true }); };
+      var input = document.getElementById('winNameInput');
+      var saveName = document.getElementById('winNameSave');
+      if (input) setTimeout(function () { input.focus(); input.select(); input.classList.add('focus'); }, 80);
+      if (saveName) saveName.onclick = function () {
+        var value = input ? input.value.trim() : '';
+        if (!value) { toast('Введите имя', true); if (input) input.focus(); return; }
+        saveName.disabled = true;
+        API.saveName(value).then(function (player) {
+          API.player = player;
+          var box = document.getElementById('winNamePrompt');
+          if (box) box.remove();
+          modalAfterClose = null;
+          toast('Имя сохранено');
+          renderAll();
+        }).catch(function (err) {
+          saveName.disabled = false;
+          toast(err.message || 'Не удалось сохранить имя', true);
+        });
+      };
+    }
   }
 
   function setWinStatus(text, kind) {
@@ -1109,6 +1143,18 @@
         renderAll();
         return;
       }
+      if (res.duplicate) {
+        if (local) {
+          local.pending = false;
+          local.rejected = false;
+          local.synced = true;
+          saveLocalSolved();
+        }
+        setWinStatus('Результат сохранён', 'ok');
+        API.refresh().then(function (me) { applyMe(me); }).catch(function () {});
+        renderAll();
+        return;
+      }
       if (local) {
         local.pending = false;
         local.rejected = false;
@@ -1136,7 +1182,8 @@
       if (err.status === 409) {
         if (local) { local.pending = false; local.synced = true; saveLocalSolved(); }
         state.monthDays[t.dateISO] = { date: t.dateISO, hints: state.hints, score: null, solved: true };
-        setWinStatus('Этот день уже был собран ранее — рейтинг не изменился', 'ok');
+        setWinStatus('Результат сохранён', 'ok');
+        API.refresh().then(function (me) { applyMe(me); }).catch(function () {});
         renderAll();
       } else if (err.status === 400) {
         if (local) { local.pending = false; local.rejected = true; saveLocalSolved(); }
@@ -1180,6 +1227,9 @@
     var resolver = modalResolve;
     modalResolve = null;
     if (resolver) resolver(value === undefined ? false : value);
+    var after = modalAfterClose;
+    modalAfterClose = null;
+    if (after) setTimeout(after, 60);
   }
 
   function openDateSheet() {
@@ -1278,7 +1328,77 @@
     };
   }
 
-  function openProfile() {
+  function clearLocalProgress() {
+    try {
+      localStorage.removeItem(KEY_LOCAL_SOLVED);
+      localStorage.removeItem(KEY_LOCAL_HINTS);
+      localStorage.removeItem(KEY_SOLUTIONS);
+      localStorage.removeItem('pazl.outbox.v1');
+      localStorage.removeItem('pazl.leaderboard.v1');
+    } catch (e) {}
+    state.localSolved = {};
+    state.localHints = {};
+    state.monthDays = {};
+    state.hints = 0;
+    state.selected = null;
+    resetPuzzle(false);
+    renderAll();
+  }
+
+  function openAuthForm(mode) {
+    var isRegister = mode === 'register';
+    var html = '' +
+      '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
+      '<h2>' + (isRegister ? 'Регистрация' : 'Вход') + '</h2>' +
+      '<p class="sub">' + (isRegister
+        ? 'Логин заменит текущий playerXXX. Весь прогресс сохранится и будет привязан к новому логину.'
+        : 'Введите логин и пароль. Текущий прогресс на этом устройстве будет заменён прогрессом аккаунта.') + '</p>' +
+      '<div class="auth-form">' +
+      '<div class="field"><label>Логин</label><input type="text" id="authLogin" maxlength="32" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="например, mike"></div>' +
+      '<div class="field"><label>Пароль</label><input type="password" id="authPassword" maxlength="128" autocomplete="' + (isRegister ? 'new-password' : 'current-password') + '" placeholder="любой пароль"></div>' +
+      '<div class="auth-error" id="authError" hidden></div>' +
+      '<div class="modal-actions"><button class="btn primary" id="authSubmit">' + (isRegister ? 'Создать аккаунт' : 'Войти') + '</button>' +
+      '<button class="btn ghost" data-close>Отмена</button></div></div>';
+    openModal(html, 'auth-modal');
+    var login = document.getElementById('authLogin');
+    var password = document.getElementById('authPassword');
+    var error = document.getElementById('authError');
+    var submit = document.getElementById('authSubmit');
+    if (login) setTimeout(function () { login.focus(); }, 60);
+    function fail(text) {
+      if (!error) { toast(text, true); return; }
+      error.hidden = false;
+      error.textContent = text;
+    }
+    function go() {
+      var lv = login ? login.value.trim() : '';
+      var pv = password ? password.value : '';
+      if (!/^[A-Za-z0-9_.-]{2,32}$/.test(lv)) { fail('Логин: 2–32 символа, латинские буквы, цифры, точка, дефис или подчёркивание'); return; }
+      if (!pv) { fail('Введите пароль'); return; }
+      submit.disabled = true;
+      if (error) error.hidden = true;
+      var task = isRegister ? API.registerAccount(lv, pv) : API.login(lv, pv);
+      task.then(function (player) {
+        closeModal();
+        if (isRegister) {
+          toast('Аккаунт создан: ' + player.code);
+          renderAll();
+          return;
+        }
+        clearLocalProgress();
+        toast('Вы вошли как ' + player.code);
+        API.refresh().then(function (me) { applyMe(me); renderAll(); }).catch(function () { renderAll(); });
+      }).catch(function (err) {
+        submit.disabled = false;
+        fail(err.message || (isRegister ? 'Не удалось зарегистрироваться' : 'Не удалось войти'));
+      });
+    }
+    if (submit) submit.onclick = go;
+    if (password) password.addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+  }
+
+  function openProfile(options) {
+    options = options || {};
     var me = API.me;
     var player = API.player || { code: 'player', name: 'player', display_name: null };
     var name = player.display_name || '';
@@ -1287,13 +1407,14 @@
     var solved = Math.max(serverDays(), localSolvedCount());
     var rank = me && me.rank ? '#' + me.rank : '—';
     var status = API.online ? 'Связь с сервером есть' : 'Нет связи с сервером — результат сохранится позже';
+    var registered = !!player.registered;
 
     var html = '' +
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Профиль игрока</h2>' +
       '<p class="sub">' + status + '</p>' +
       '<div class="profile-top"><div class="profile-avatar">' + initial + '</div>' +
-      '<div><div class="profile-code">' + player.code + '</div><div class="profile-sub">Имя привязано к этому устройству</div></div></div>' +
+      '<div><div class="profile-code">' + escapeAttr(player.code) + '</div><div class="profile-sub">' + (registered ? 'Аккаунт с логином и паролем' : 'Гостевой профиль на этом устройстве') + '</div></div></div>' +
       '<div class="stat-row">' +
       '<div class="stat"><b>' + rating + '</b><span>за месяц</span></div>' +
       '<div class="stat"><b>' + solved + '</b><span>дней собрано</span></div>' +
@@ -1303,10 +1424,24 @@
       '<input type="text" id="profileName" maxlength="24" placeholder="' + player.code + '" value="' + escapeAttr(name) + '"></div>' +
       '<button class="btn primary" id="profileSave" style="height:36px">Сохранить</button></div>' +
       '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg>' +
-      '<span>Если имя не задано, показывается сгенерированное ' + player.code + '. Рейтинг считается за календарный месяц: 1000 за собранный день минус 100 за каждую подсказку.</span></div>' +
+      '<span>Если имя не задано, показывается сгенерированное ' + escapeAttr(player.code) + '. Рейтинг считается за календарный месяц: 1000 за собранный день минус 100 за каждую подсказку.</span></div>' +
+      (registered ? '' : '<div class="account-note">Зарегистрируйте аккаунт, чтобы входить с других устройств.</div>') +
+      '<div class="modal-actions account-actions">' +
+      (registered ? '' : '<button class="btn primary" id="profileRegister">Зарегистрироваться</button>') +
+      '<button class="btn ghost" id="profileLogin">Войти</button></div>' +
       '<div class="modal-actions"><button class="btn ghost" id="profileRating">Рейтинг игроков</button>' +
       '<button class="btn ghost" id="profileRetry">Обновить</button></div>';
     openModal(html, 'profile-modal');
+    if (options.focusName) {
+      setTimeout(function () {
+        var input = document.getElementById('profileName');
+        if (!input) return;
+        input.focus();
+        input.select();
+        input.classList.add('focus');
+        if (input.scrollIntoView) input.scrollIntoView({ block: 'center' });
+      }, 80);
+    }
 
     var save = document.getElementById('profileSave');
     if (save) save.onclick = function () {
@@ -1323,6 +1458,10 @@
     };
     var profileRating = document.getElementById('profileRating');
     if (profileRating) profileRating.onclick = function () { closeModal(); openRating(); };
+    var profileRegister = document.getElementById('profileRegister');
+    if (profileRegister) profileRegister.onclick = function () { openAuthForm('register'); };
+    var profileLogin = document.getElementById('profileLogin');
+    if (profileLogin) profileLogin.onclick = function () { openAuthForm('login'); };
     var retry = document.getElementById('profileRetry');
     if (retry) retry.onclick = function () {
       retry.disabled = true;
@@ -1477,7 +1616,7 @@
       '<button class="modal-close" data-close aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>' +
       '<h2>Календарь-пазл</h2>' +
       '<p class="sub">Головоломка на каждый день. Восемь фигур, поле с числами, месяцами и днями недели.</p>' +
-      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.11') + '. Сервер: pazl.imikea.ru.</span></div>' +
+      '<div class="hint-line"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg><span>Версия ' + (API.appVersion || '1.0.12') + '. Сервер: pazl.imikea.ru.</span></div>' +
       '<div class="modal-actions"><button class="btn primary" data-close>Закрыть</button></div>';
     openModal(html, 'about-modal');
   }
@@ -2217,6 +2356,17 @@
         if (res && typeof res.score === 'number') rec.score = res.score;
         saveLocalSolved();
       }
+      renderAll();
+    };
+    API.onSolveDuplicate = function (entry) {
+      var rec = state.localSolved[entry.date];
+      if (rec) {
+        rec.pending = false;
+        rec.rejected = false;
+        rec.synced = true;
+        saveLocalSolved();
+      }
+      API.refresh().then(function (me) { applyMe(me); }).catch(function () {});
       renderAll();
     };
     API.onSolveRejected = function (entry) {

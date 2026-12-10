@@ -8,6 +8,9 @@ and TLS are handled by nginx.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -82,6 +85,7 @@ def init_db() -> None:
                 code TEXT NOT NULL UNIQUE,
                 device_id TEXT NOT NULL UNIQUE,
                 token TEXT NOT NULL UNIQUE,
+                password_hash TEXT,
                 display_name TEXT,
                 platform TEXT,
                 created_at TEXT NOT NULL,
@@ -99,6 +103,15 @@ def init_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_days_date ON days(date);
             CREATE INDEX IF NOT EXISTS idx_days_player ON days(player_id);
+            CREATE TABLE IF NOT EXISTS sessions (
+                token TEXT PRIMARY KEY,
+                player_id INTEGER NOT NULL,
+                device_id TEXT,
+                created_at TEXT NOT NULL,
+                last_seen TEXT NOT NULL,
+                FOREIGN KEY (player_id) REFERENCES players(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_sessions_player ON sessions(player_id);
             CREATE TABLE IF NOT EXISTS client_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 created_at TEXT NOT NULL,
@@ -113,6 +126,13 @@ def init_db() -> None:
             );
             """
         )
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(players)").fetchall()}
+        if "password_hash" not in cols:
+            conn.execute("ALTER TABLE players ADD COLUMN password_hash TEXT")
+        conn.execute(
+            "INSERT OR IGNORE INTO sessions(token, player_id, device_id, created_at, last_seen) "
+            "SELECT token, id, device_id, created_at, last_seen FROM players"
+        )
         conn.commit()
 
 
@@ -121,6 +141,7 @@ def player_json(row: sqlite3.Row) -> dict:
         "code": row["code"],
         "name": row["display_name"] or row["code"],
         "display_name": row["display_name"],
+        "registered": bool(row["password_hash"]) if "password_hash" in row.keys() else False,
         "created_at": row["created_at"],
     }
 
@@ -150,6 +171,26 @@ def month_rating(conn: sqlite3.Connection, player_id: int, month: str) -> dict:
     return {"rating": total, "days": days, "solved_days": solved}
 
 
+def all_days(conn: sqlite3.Connection, player_id: int) -> list:
+    rows = conn.execute(
+        "SELECT date, hints, score, seconds, solved_at FROM days WHERE player_id = ? ORDER BY date",
+        (player_id,),
+    ).fetchall()
+    result = []
+    for r in rows:
+        result.append(
+            {
+                "date": r["date"],
+                "hints": r["hints"],
+                "score": r["score"],
+                "seconds": r["seconds"],
+                "solved": r["solved_at"] is not None,
+                "solved_at": r["solved_at"],
+            }
+        )
+    return result
+
+
 def clean_name(raw) -> str | None:
     if raw is None:
         return None
@@ -166,6 +207,79 @@ def clean_name(raw) -> str | None:
     if not re.fullmatch(r"[\w \-.]+", name, re.UNICODE):
         raise ApiError(400, "bad_name", "В имени допустимы буквы, цифры, пробел, точка, дефис и подчёркивание")
     return name
+
+
+def clean_login(raw, forbid_generated: bool = False) -> str:
+    if not isinstance(raw, str):
+        raise ApiError(400, "bad_login", "Логин должен быть строкой")
+    login = raw.strip()
+    if not (2 <= len(login) <= 32):
+        raise ApiError(400, "bad_login", "Логин должен быть от 2 до 32 символов")
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", login):
+        raise ApiError(400, "bad_login", "В логине допустимы латинские буквы, цифры, точка, дефис и подчёркивание")
+    if forbid_generated and re.fullmatch(r"player\d+", login, re.IGNORECASE):
+        raise ApiError(400, "bad_login", "Логин не должен выглядеть как player и число")
+    return login
+
+
+def check_password(raw) -> str:
+    if not isinstance(raw, str) or len(raw) < 1 or len(raw) > 128:
+        raise ApiError(400, "bad_password", "Пароль должен быть от 1 до 128 символов")
+    return raw
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    iterations = 120000
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
+    return "pbkdf2$%d$%s$%s" % (
+        iterations,
+        base64.b64encode(salt).decode("ascii"),
+        base64.b64encode(digest).decode("ascii"),
+    )
+
+
+def verify_password(password: str, stored: str | None) -> bool:
+    if not stored:
+        return False
+    try:
+        scheme, iterations, salt_b64, digest_b64 = stored.split("$", 3)
+        if scheme != "pbkdf2":
+            return False
+        salt = base64.b64decode(salt_b64)
+        expected = base64.b64decode(digest_b64)
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, int(iterations))
+        return hmac.compare_digest(actual, expected)
+    except (ValueError, TypeError):
+        return False
+
+
+def day_leaderboard(conn: sqlite3.Connection, day: str, me_id: int | None) -> dict:
+    rows = conn.execute(
+        """
+        SELECT p.id, p.code, p.display_name, d.score, d.hints, d.seconds, d.solved_at
+        FROM days d JOIN players p ON p.id = d.player_id
+        WHERE d.date = ? AND d.solved_at IS NOT NULL
+        ORDER BY d.score DESC, d.solved_at ASC, p.id ASC
+        """,
+        (day,),
+    ).fetchall()
+    players = []
+    me = None
+    for index, r in enumerate(rows, start=1):
+        item = {
+            "rank": index,
+            "code": r["code"],
+            "name": r["display_name"] or r["code"],
+            "rating": r["score"] or 0,
+            "hints": r["hints"],
+            "seconds": r["seconds"],
+        }
+        if r["id"] == me_id:
+            me = item
+        if index <= 100:
+            players.append(item)
+    return {"date": day, "players": players, "me": me, "total_players": len(rows)}
 
 
 def validate_month_date(value) -> str:
@@ -193,7 +307,20 @@ def auth_player(handler) -> sqlite3.Row:
     if not token or len(token) > 200:
         raise ApiError(401, "unauthorized", "Некорректный токен")
     with db() as conn:
-        row = conn.execute("SELECT * FROM players WHERE token = ?", (token,)).fetchone()
+        row = conn.execute(
+            "SELECT p.* FROM sessions s JOIN players p ON p.id = s.player_id WHERE s.token = ?",
+            (token,),
+        ).fetchone()
+        if row is None:
+            row = conn.execute("SELECT * FROM players WHERE token = ?", (token,)).fetchone()
+            if row is not None:
+                now = iso_now()
+                conn.execute(
+                    "INSERT OR IGNORE INTO sessions(token, player_id, device_id, created_at, last_seen) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (token, row["id"], row["device_id"], row["created_at"], now),
+                )
+                conn.commit()
     if row is None:
         raise ApiError(401, "unauthorized", "Игрок не найден")
     return row
@@ -320,6 +447,7 @@ class Handler(BaseHTTPRequestHandler):
             with db() as conn:
                 rating = month_rating(conn, player["id"], month)
                 board = leaderboard(conn, month, player["id"])
+                days = all_days(conn, player["id"])
             self._json(
                 200,
                 {
@@ -329,7 +457,7 @@ class Handler(BaseHTTPRequestHandler):
                     "today": now_msk().date().isoformat(),
                     "rating": rating["rating"],
                     "solved_days": rating["solved_days"],
-                    "days": rating["days"],
+                    "days": days,
                     "rank": (board["me"] or {}).get("rank"),
                     "max_hints": MAX_HINTS,
                 },
@@ -337,6 +465,18 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/leaderboard":
+            day = (query.get("date") or [""])[0]
+            if day:
+                day = validate_month_date(day)
+                me_id = None
+                try:
+                    me_id = auth_player(self)["id"]
+                except ApiError:
+                    pass
+                with db() as conn:
+                    data = day_leaderboard(conn, day, me_id)
+                self._json(200, {"ok": True, **data})
+                return
             month = (query.get("month") or [month_key()])[0]
             if not re.fullmatch(r"\d{4}-\d{2}", month):
                 raise ApiError(400, "bad_month", "Месяц в формате ГГГГ-ММ")
@@ -348,6 +488,19 @@ class Handler(BaseHTTPRequestHandler):
             with db() as conn:
                 data = leaderboard(conn, month, me_id)
             self._json(200, {"ok": True, **data})
+            return
+
+        if path == "/api/day-counts":
+            month = (query.get("month") or [month_key()])[0]
+            if not re.fullmatch(r"\d{4}-\d{2}", month):
+                raise ApiError(400, "bad_month", "Месяц в формате ГГГГ-ММ")
+            with db() as conn:
+                rows = conn.execute(
+                    "SELECT date, COUNT(*) AS n FROM days WHERE date LIKE ? AND solved_at IS NOT NULL GROUP BY date",
+                    (month + "-%",),
+                ).fetchall()
+            counts = {r["date"]: r["n"] for r in rows}
+            self._json(200, {"ok": True, "month": month, "counts": counts})
             return
 
         if path == "/api/version":
@@ -388,6 +541,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/register":
             self._register(payload)
             return
+        if path == "/api/account/register":
+            self._account_register(payload)
+            return
+        if path == "/api/login":
+            self._login(payload)
+            return
         if path == "/api/clientlog":
             self._clientlog(payload)
             return
@@ -414,6 +573,11 @@ class Handler(BaseHTTPRequestHandler):
             row = conn.execute("SELECT * FROM players WHERE device_id = ?", (device,)).fetchone()
             if row is not None:
                 conn.execute("UPDATE players SET last_seen = ?, platform = ? WHERE id = ?", (stamp, platform, row["id"]))
+                conn.execute(
+                    "INSERT OR IGNORE INTO sessions(token, player_id, device_id, created_at, last_seen) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (row["token"], row["id"], row["device_id"], row["created_at"], stamp),
+                )
                 conn.commit()
                 self._json(200, {"ok": True, "token": row["token"], "player": player_json(row), "new": False})
                 return
@@ -431,6 +595,10 @@ class Handler(BaseHTTPRequestHandler):
                 "INSERT INTO players (code, device_id, token, display_name, platform, created_at, last_seen) "
                 "VALUES (?, ?, ?, NULL, ?, ?, ?)",
                 (code, device, token, platform, stamp, stamp),
+            )
+            conn.execute(
+                "INSERT INTO sessions(token, player_id, device_id, created_at, last_seen) VALUES (?, ?, ?, ?, ?)",
+                (token, cur.lastrowid, device, stamp, stamp),
             )
             conn.commit()
             row = conn.execute("SELECT * FROM players WHERE id = ?", (cur.lastrowid,)).fetchone()
@@ -473,6 +641,52 @@ class Handler(BaseHTTPRequestHandler):
             conn.commit()
             row = conn.execute("SELECT * FROM players WHERE id = ?", (player["id"],)).fetchone()
         self._json(200, {"ok": True, "player": player_json(row)})
+
+    def _account_register(self, payload: dict):
+        player = auth_player(self)
+        login = clean_login(payload.get("login"), forbid_generated=True)
+        password = check_password(payload.get("password"))
+        with _write_lock, db() as conn:
+            current = conn.execute("SELECT * FROM players WHERE id = ?", (player["id"],)).fetchone()
+            if current is None:
+                raise ApiError(401, "unauthorized", "Игрок не найден")
+            if current["password_hash"]:
+                raise ApiError(409, "already_registered", "Аккаунт уже зарегистрирован")
+            conflict = conn.execute(
+                "SELECT id FROM players WHERE LOWER(code) = LOWER(?) AND id <> ?",
+                (login, player["id"]),
+            ).fetchone()
+            if conflict is not None:
+                raise ApiError(409, "login_taken", "Этот логин уже занят")
+            conn.execute(
+                "UPDATE players SET code = ?, password_hash = ?, last_seen = ? WHERE id = ?",
+                (login, hash_password(password), iso_now(), player["id"]),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM players WHERE id = ?", (player["id"],)).fetchone()
+        self._json(200, {"ok": True, "token": player["token"], "player": player_json(row)})
+
+    def _login(self, payload: dict):
+        login = clean_login(payload.get("login"))
+        password = check_password(payload.get("password"))
+        device = payload.get("device_id")
+        if not isinstance(device, str) or not re.fullmatch(r"[A-Za-z0-9._:-]{8,128}", device):
+            device = None
+        with _write_lock, db() as conn:
+            row = conn.execute(
+                "SELECT * FROM players WHERE LOWER(code) = LOWER(?)",
+                (login,),
+            ).fetchone()
+            if row is None or not verify_password(password, row["password_hash"]):
+                raise ApiError(401, "bad_credentials", "Неверный логин или пароль")
+            token = secrets.token_urlsafe(32)
+            conn.execute(
+                "INSERT INTO sessions(token, player_id, device_id, created_at, last_seen) VALUES (?, ?, ?, ?, ?)",
+                (token, row["id"], device or row["device_id"], iso_now(), iso_now()),
+            )
+            conn.execute("UPDATE players SET last_seen = ? WHERE id = ?", (iso_now(), row["id"]))
+            conn.commit()
+        self._json(200, {"ok": True, "token": token, "player": player_json(row)})
 
     def _hint(self, payload: dict):
         player = auth_player(self)

@@ -24,7 +24,8 @@
     _syncStarted: false,
     onSync: null,
     onSolveSynced: null,
-    onSolveRejected: null
+    onSolveRejected: null,
+    onSolveDuplicate: null
   };
 
   var earlyMe = null;
@@ -245,6 +246,37 @@
   API.queueSolve = queueSolve;
   API.removeQueued = removeQueued;
 
+  API.registerAccount = function (login, password) {
+    return request('/account/register', {
+      method: 'POST',
+      token: API.token,
+      body: { login: login, password: password }
+    }).then(function (res) {
+      API.player = res.player;
+      if (API.me) {
+        API.me.player = res.player;
+        saveMe(API.me);
+      }
+      saveSession();
+      return res.player;
+    });
+  };
+
+  API.login = function (login, password) {
+    return request('/login', {
+      method: 'POST',
+      body: { login: login, password: password, device_id: deviceId(), platform: NATIVE ? 'android' : 'web' }
+    }).then(function (res) {
+      if (!res || !res.token) throw new Error('Сервер не вернул авторизацию');
+      clearSession();
+      API.token = res.token;
+      API.player = res.player;
+      API.me = null;
+      saveSession();
+      return res.player;
+    });
+  };
+
   API.saveName = function (name) {
     return request('/profile', {
       method: 'POST',
@@ -280,7 +312,11 @@
       removeQueued(date);
       return res;
     }).catch(function (err) {
-      if (err.status === 409 || err.status === 400) {
+      if (err.status === 409) {
+        removeQueued(date);
+        return { duplicate: true };
+      }
+      if (err.status === 400) {
         removeQueued(date);
         throw err;
       }
@@ -321,7 +357,13 @@
         index++;
         return step();
       }).catch(function (err) {
-        if (err.status === 409 || err.status === 400) {
+        if (err.status === 409) {
+          removeQueued(entry.date);
+          try { if (API.onSolveDuplicate) API.onSolveDuplicate(entry, err); } catch (e) {}
+          index++;
+          return step();
+        }
+        if (err.status === 400) {
           removeQueued(entry.date);
           try { if (API.onSolveRejected) API.onSolveRejected(entry, err); } catch (e) {}
           index++;

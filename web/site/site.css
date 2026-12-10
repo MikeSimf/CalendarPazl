@@ -238,3 +238,36 @@ table.rating td.score{width:130px;text-align:right;font-family:var(--display);fo
   .prose th,.prose td{padding:8px 7px;font-size:11px}
   .prose th{letter-spacing:.04em}
 }
+
+/* daily rating */
+.day-rating{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:16px;margin:0 0 26px}
+.day-rating .rating-head{margin-bottom:12px}
+.day-rating-layout{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px}
+.day-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-content:start}
+.day-cell{position:relative;min-height:46px;border-radius:9px;border:1px solid #26344d;background:#0f1726;color:#b8c6dc;font:700 12px var(--font);cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.day-cell:hover{background:#172338;color:#fff}
+.day-cell.today{border-color:#3f7fdc}
+.day-cell.selected{background:rgba(242,193,78,.16);border-color:#f2c14e;color:#ffe08a}
+.day-cell.has::after{content:"";position:absolute;left:50%;bottom:5px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:#45c08a}
+.day-cell .dc{position:absolute;right:4px;top:3px;font-size:8px;font-weight:800;color:#7f90ab}
+.day-cell.blank{visibility:hidden;pointer-events:none}
+.day-mini{border:1px solid #26344d;border-radius:12px;background:#0d1522;padding:12px;min-height:180px}
+.day-mini-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}
+.day-mini-head b{font-family:var(--display);font-size:12px;color:#f2c14e;font-weight:600;text-transform:capitalize}
+.day-mini-head span{font-size:9px;color:#7f90ab}
+.day-mini-body{max-height:230px;overflow:auto}
+.day-mini-empty{color:#8495b1;font-size:11px;line-height:1.5;padding:18px 4px;text-align:center}
+.day-mini-row{display:flex;align-items:center;gap:7px;padding:7px 2px;border-top:1px solid rgba(35,48,72,.7);font-size:11px}
+.day-mini-row:first-child{border-top:0}
+.day-mini-rank{width:22px;text-align:center;color:#7f90ab;font-weight:800}
+.day-mini-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:#e8eef8}
+.day-mini-score{font-weight:800;color:#fff;font-variant-numeric:tabular-nums}
+.day-note{font-size:10px;color:#6f819e;margin:10px 0 0}
+@media (max-width:860px){
+  .day-rating-layout{grid-template-columns:1fr}
+  .day-calendar{gap:5px}
+  .day-cell{min-height:42px}
+  .day-mini{min-height:0}
+  .day-mini-body{max-height:200px}
+}
+.day-week{text-align:center;font-size:8.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#6f819e;padding:2px 0}

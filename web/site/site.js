@@ -108,6 +108,100 @@
     });
   }
 
+  var dayState = { month: '', selected: '', counts: {} };
+
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+
+  function mskDayParts() {
+    var d = new Date(Date.now() + 3 * 3600 * 1000);
+    return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() };
+  }
+
+  function renderDayCalendar() {
+    var cal = $('dayCalendar');
+    if (!cal || !dayState.month) return;
+    var parts = dayState.month.split('-');
+    var y = parseInt(parts[0], 10), m = parseInt(parts[1], 10);
+    var first = new Date(y, m - 1, 1);
+    var offset = (first.getDay() + 6) % 7;
+    var dim = new Date(y, m, 0).getDate();
+    var html = '<span class="day-week">Пн</span><span class="day-week">Вт</span><span class="day-week">Ср</span><span class="day-week">Чт</span><span class="day-week">Пт</span><span class="day-week">Сб</span><span class="day-week">Вс</span>';
+    for (var i = 0; i < offset; i++) html += '<span class="day-cell blank"></span>';
+    var today = mskDayParts();
+    var todayIso = today.y + '-' + pad2(today.m) + '-' + pad2(today.d);
+    for (var d = 1; d <= dim; d++) {
+      var iso = dayState.month + '-' + pad2(d);
+      var count = dayState.counts[iso] || 0;
+      var cls = 'day-cell' + (count ? ' has' : '') + (iso === todayIso ? ' today' : '') + (iso === dayState.selected ? ' selected' : '');
+      html += '<button type="button" class="' + cls + '" data-day="' + iso + '"><span>' + d + '</span>' +
+        (count ? '<i class="dc">' + count + '</i>' : '') + '</button>';
+    }
+    cal.innerHTML = html;
+    cal.onclick = function (e) {
+      var btn = e.target.closest('[data-day]');
+      if (!btn) return;
+      selectDay(btn.getAttribute('data-day'));
+    };
+  }
+
+  function selectDay(iso) {
+    dayState.selected = iso;
+    renderDayCalendar();
+    loadDayMini(iso);
+  }
+
+  function loadDayMini(iso) {
+    var body = $('dayMiniBody');
+    var title = $('dayMiniTitle');
+    var count = $('dayMiniCount');
+    if (!body) return;
+    body.innerHTML = '<div class="day-mini-empty">Загружаю…</div>';
+    if (title) {
+      var p = iso.split('-');
+      title.textContent = parseInt(p[2], 10) + ' ' + MONTHS_GEN[parseInt(p[1], 10) - 1];
+    }
+    if (count) count.textContent = '';
+    get('/api/leaderboard?date=' + encodeURIComponent(iso)).then(function (data) {
+      var rows = data.players || [];
+      if (!rows.length) {
+        body.innerHTML = '<div class="day-mini-empty">В этот день пока никто не собрал пазл.</div>';
+      } else {
+        var html = '';
+        for (var i = 0; i < rows.length; i++) {
+          var row = rows[i];
+          html += '<div class="day-mini-row"><span class="day-mini-rank">' + row.rank + '</span>' +
+            '<span class="day-mini-name">' + esc(row.name) + '</span>' +
+            '<span class="day-mini-score">' + Number(row.rating).toLocaleString('ru-RU') + '</span></div>';
+        }
+        body.innerHTML = html;
+      }
+      if (count) count.textContent = (data.total_players || rows.length) + ' ' + plural(data.total_players || rows.length, 'игрок', 'игрока', 'игроков');
+    }).catch(function () {
+      body.innerHTML = '<div class="day-mini-empty">Рейтинг дня временно недоступен.</div>';
+    });
+  }
+
+  function loadDayRating(month) {
+    var section = $('dayRating');
+    if (!section) return;
+    if (month !== currentMonth()) {
+      section.hidden = true;
+      return;
+    }
+    section.hidden = false;
+    dayState.month = month;
+    if ($('dayMonth')) $('dayMonth').textContent = monthLabel(month);
+    var today = mskDayParts();
+    var defaultDay = month + '-' + pad2(today.d);
+    if (!dayState.selected || dayState.selected.slice(0, 7) !== month) dayState.selected = defaultDay;
+    renderDayCalendar();
+    get('/api/day-counts?month=' + month).then(function (data) {
+      dayState.counts = data.counts || {};
+      renderDayCalendar();
+    }).catch(function () {});
+    loadDayMini(dayState.selected);
+  }
+
   function loadRatingPage() {
     var body = $('ratingBody');
     if (!body || !$('monthLabel')) return;
@@ -139,6 +233,7 @@
     }).catch(function () {
       body.innerHTML = '<tr><td colspan="4" class="empty">Рейтинг временно недоступен.</td></tr>';
     });
+    loadDayRating(month);
   }
 
   function shiftMonth(ym, delta) {
